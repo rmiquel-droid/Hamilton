@@ -1,0 +1,16 @@
+# Allow-list: ignore everything, then name what belongs in the repo. Game files must never be committed.
+/*
+!/.gitignore
+!/.github/
+!/README.md
+!/LICENSE
+!/CHANGELOG.md
+!/DESIGN.md
+!/MJReduxProject/
+
+/MJReduxProject/*
+!/MJReduxProject/Assets/
+
+/MJReduxProject/Assets/*
+!/MJReduxProject/Assets/MJRedux/
+!/MJReduxProject/Assets/MJRedux.meta
