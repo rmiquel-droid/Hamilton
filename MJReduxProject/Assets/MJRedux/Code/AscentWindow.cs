@@ -10,8 +10,8 @@ namespace MJRedux
         private static GameObject _window;
         private static TextField _altitude, _inclination, _turnStart, _turnEnd, _turnShape;
         private static Toggle _autoStage, _autoWarp;
-        private static Button _launch, _abort;
-        private static Label _status;
+        private static Button _launch, _toTarget, _abort;
+        private static Label _status, _target;
 
         public static bool IsOpen => _window != null;
 
@@ -28,14 +28,14 @@ namespace MJRedux
         private static void Create()
         {
             var shell = new AppShell { Title = "Ascent" };
-            shell.style.width = 280;
+            shell.style.width = 320;
             shell.CloseClicked += () => SetOpen(false);
 
             var body = GameUi.Body();
             shell.Add(body);
 
             _altitude = Row(body, "Orbit altitude (km)", "100");
-            _inclination = Row(body, "Inclination (°, 0 = east)", "0");
+            _inclination = Row(body, "Inclination (°)", "0");
             _turnStart = Row(body, "Turn start (km)", "2");
             _turnEnd = Row(body, "Turn end (km)", "51");
             _turnShape = Row(body, "Turn shape", "0.75");
@@ -45,6 +45,11 @@ namespace MJRedux
             _autoWarp = GameUi.CheckBox("Auto-warp", NodePanel.AutoWarp);
             _autoWarp.RegisterValueChangedCallback(e => NodePanel.AutoWarp = e.newValue);
             body.Add(_autoWarp);
+            _target = GameUi.WrappedLabel();
+            body.Add(_target);
+            _toTarget = GameUi.ActionButton("Launch to target", LaunchTo);
+            body.Add(GameUi.ButtonRow(_toTarget));
+
 
             _launch = GameUi.ActionButton("Launch", Launch);
             _abort = GameUi.ActionButton("Abort", () => { Runner.Halt(); NodePanel.Say("Aborted"); });
@@ -71,6 +76,9 @@ namespace MJRedux
             bool running = Runner.Active != null;
             _launch.SetEnabled(!running && VesselControl.Vessel() != null);
             _abort.SetEnabled(running);
+            var target = VesselControl.Vessel()?.TargetObject;
+            _target.text = target == null ? "No target selected" : "Target: " + target.DisplayName;
+            _toTarget.SetEnabled(!running && target != null);
             _autoWarp.SetValueWithoutNotify(NodePanel.AutoWarp);
             _status.text = Runner.Message;
         }
@@ -79,8 +87,27 @@ namespace MJRedux
         {
             var vessel = VesselControl.Vessel();
             if (vessel == null) { NodePanel.Say("No active vessel"); return; }
+            if (!Read(out var set)) return;
 
-            var set = new AscentSettings { AutoStage = _autoStage.value };
+            string error = AscentPilot.Check(vessel, set);
+            if (error != null) { NodePanel.Say(error); return; }
+            Runner.Run(new AscentPilot(set, () => NodePanel.AutoWarp));
+        }
+
+        private static void LaunchTo()
+        {
+            var vessel = VesselControl.Vessel();
+            if (vessel == null) { NodePanel.Say("No active vessel"); return; }
+            if (!Read(out var set)) return;
+
+            string error = LaunchToTarget.Check(vessel, set);
+            if (error != null) { NodePanel.Say(error); return; }
+            Runner.Run(new LaunchToTarget(set, () => NodePanel.AutoWarp));
+        }
+
+        private static bool Read(out AscentSettings set)
+        {
+            set = new AscentSettings { AutoStage = _autoStage.value };
             if (!ManeuverPlannerWindow.TryParse(_altitude.value, out set.TargetKm)
                 || !ManeuverPlannerWindow.TryParse(_inclination.value, out set.Inclination)
                 || !ManeuverPlannerWindow.TryParse(_turnStart.value, out set.TurnStartKm)
@@ -88,12 +115,9 @@ namespace MJRedux
                 || !ManeuverPlannerWindow.TryParse(_turnShape.value, out set.TurnShape))
             {
                 NodePanel.Say("Type a number in every field");
-                return;
+                return false;
             }
-
-            string error = AscentPilot.Check(vessel, set);
-            if (error != null) { NodePanel.Say(error); return; }
-            Runner.Run(new AscentPilot(set, () => NodePanel.AutoWarp));
+            return true;
         }
     }
 }

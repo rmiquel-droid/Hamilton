@@ -31,14 +31,17 @@ namespace MJRedux
         private VesselComponent _vessel;
         private Controller _sub;                  // node creation or node execution
         private double _heading;
+        private readonly Vector3d? _plane;        // normal of the orbit plane to ascend into, instead of the inclination
+        public bool Succeeded { get; private set; }
         private double _nextStageUT;
         private double _launchUT;
         private bool _pushing;                    // coasting, but burning to restore the apoapsis
         private bool _warping;                    // physics warp was set for the coast
         private readonly HashSet<PartComponent> _spent = new HashSet<PartComponent>();
 
-        public AscentPilot(AscentSettings settings, Func<bool> autoWarp)
+        public AscentPilot(AscentSettings settings, Func<bool> autoWarp, Vector3d? plane = null)
         {
+            _plane = plane;
             _set = settings;
             _autoWarp = autoWarp;
         }
@@ -75,6 +78,22 @@ namespace MJRedux
             return Math.Atan2(east, north) * 180 / Math.PI;
         }
 
+        // Points the heading at the velocity still missing in the wanted plane. Left alone for the last 200 m/s.
+        private void SteerIntoPlane(VesselComponent vessel)
+        {
+            if (!_plane.HasValue) return;
+            double now = VesselControl.UT;
+            Vector3d up = vessel.Orbit.GetRelativePositionAtUTZup(now).normalized;
+            Vector3d v = vessel.Orbit.GetOrbitalVelocityAtUTZup(now);
+            double speed = Math.Sqrt(vessel.mainBody.gravParameter / (vessel.mainBody.radius + _set.TargetKm * 1000));
+            Vector3d want = Vector3d.Cross(_plane.Value, up).normalized * speed - (v - up * Vector3d.Dot(v, up));
+            if (want.magnitude < 200) return;
+            Vector3d east = Vector3d.Cross(new Vector3d(0, 0, 1), up).normalized;
+            Vector3d north = Vector3d.Cross(up, east);
+            _heading = Math.Atan2(Vector3d.Dot(want, east), Vector3d.Dot(want, north)) * 180 / Math.PI;
+        }
+
+
         public override void Update()
         {
             var vessel = VesselControl.Vessel();
@@ -92,6 +111,7 @@ namespace MJRedux
             {
                 case Mode.Launch:
                     _heading = Heading(vessel);
+                    SteerIntoPlane(vessel);
                     _launchUT = now;
                     VesselControl.SetSas(vessel, AutopilotMode.StabilityAssist);
                     VesselControl.SetThrottle(1);
@@ -102,6 +122,7 @@ namespace MJRedux
 
                 case Mode.Climb:
                     Stage(vessel, now);
+                    SteerIntoPlane(vessel);
                     double turn = Math.Max(0, Math.Min(1, (altitude / 1000 - _set.TurnStartKm) / (_set.TurnEndKm - _set.TurnStartKm)));
                     double elevation = 90 - 90 * Math.Pow(turn, _set.TurnShape);
                     Point(vessel, elevation);
@@ -152,6 +173,7 @@ namespace MJRedux
                     string reached = $"{(orbit.Periapsis - body.radius) / 1000:N1} x {(orbit.Apoapsis - body.radius) / 1000:N1} km, i {orbit.inclination:N2}°";
                     Log("done: orbit " + reached);
                     Status = "In orbit: " + reached;
+                    Succeeded = true;
                     Finished = true;
                     return;
             }

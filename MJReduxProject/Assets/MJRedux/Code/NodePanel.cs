@@ -39,6 +39,8 @@ namespace MJRedux
 
         public static void Say(string text) => Runner.Message = text;
 
+        public string CreateText { set => _create.text = value; }
+
         public void Refresh()
         {
             var vessel = VesselControl.Vessel();
@@ -57,7 +59,6 @@ namespace MJRedux
             _execNext.SetEnabled(hasNodes && !running);
             _execAll.SetEnabled(nodes.Count > 1 && !running);
             _abort.SetEnabled(running);
-            _autoWarp.SetEnabled(hasNodes);
         }
 
         private static void ClearNodes()

@@ -20,7 +20,13 @@ namespace MJRedux
         private const double IgniteDeg = 5;      // never ignite further off than this
         private const double SasRecheck = 2;     // seconds between checks that the SAS mode is still Maneuver
         private const double FullSpeedSeconds = 3; // the end of a burn always runs at 1x
+        // Full-throttle acceleration seen in the last burn, for the rendezvous braking time.
+        public static double LastAccel { get; private set; }
+
         private const double FinishDv = 0.1;     // m/s left when the burn counts as done
+        private const double FineDv = 0.02;      // the same for a small burn (under SmallBurn)
+        private const double SmallBurn = 10;     // m/s
+        private const double MinBurnSeconds = 5; // shorter burns use less throttle, so they last about this long
         private const double NoThrustAfter = 3;  // seconds at full throttle without progress before warning
 
         private int _left;                        // nodes still to fly
@@ -44,9 +50,13 @@ namespace MJRedux
         private double _startRemaining;
         private double _accelFull;               // m/s^2 at full throttle, measured while burning
         private float _throttle;
+        private double _maxThrottle = 1;
+        private double _finishDv = FinishDv;
+        private readonly bool _warpToArrival;    // warp on to the moon afterwards, when the circularize node waits there
 
-        public NodeExecutor(int count, Func<bool> autoWarp)
+        public NodeExecutor(int count, Func<bool> autoWarp, bool warpToArrival = true)
         {
+            _warpToArrival = warpToArrival;
             _left = count;
             _autoWarp = autoWarp;
         }
@@ -119,6 +129,9 @@ namespace MJRedux
                 _burnStartUT = now;
                 _lastUT = now;
                 CaptureInitialDirection(vessel);
+                _maxThrottle = Math.Max(0.05, Math.Min(1, _node.BurnDuration / MinBurnSeconds));
+                _finishDv = _node.BurnVector.magnitude < SmallBurn ? FineDv : FinishDv;
+                _throttle = 0;
                 _startRemaining = Remaining(vessel, out _);
 
                 Log($"ignition {now - _node.Time:N2} s after node time, {_startRemaining:N2} m/s to go, SAS {vessel.Autopilot?.AutopilotMode}, {error:N1}° off");
@@ -162,14 +175,14 @@ namespace MJRedux
 
             // The burn is over when little is left, or when the ship has already overshot.
             bool overshoot = !double.IsNaN(_lastRemaining) && _lastRemaining > 0 && _lastRemaining < 1 && remaining > _lastRemaining;
-            if (remaining <= FinishDv || overshoot) { FinishBurn(vessel, remaining); return; }
+            if (remaining <= _finishDv || overshoot) { FinishBurn(vessel, remaining); return; }
 
             // Learn the ship's acceleration at full throttle from how fast the remaining delta-v drops.
             // Physics updates less often than frames, so measure over the time since the value last changed.
             if (double.IsNaN(_lastRemaining) || Math.Abs(remaining - _lastRemaining) > 0.001)
             {
                 double dt = now - _lastUT;
-                if (dt > 0 && _throttle >= 0.5f && !double.IsNaN(_lastRemaining))
+                if (dt > 0 && _throttle >= 0.04f && !double.IsNaN(_lastRemaining))
                 {
                     double accel = (_lastRemaining - remaining) / dt / _throttle;
                     if (accel > 0) _accelFull = _accelFull <= 0 ? accel : 0.8 * _accelFull + 0.2 * accel;
@@ -183,7 +196,7 @@ namespace MJRedux
             // Full throttle until about one second of burn is left, then throttle down smoothly.
             double want = 1;
             if (_accelFull > 0.01) want = remaining / _accelFull;
-            _throttle = (float)Math.Max(0.05, Math.Min(1, want));
+            _throttle = (float)Math.Max(0.05, Math.Min(_maxThrottle, want));
             VesselControl.SetThrottle(_throttle);
 
             bool noProgress = now - _burnStartUT > NoThrustAfter && _startRemaining - remaining < 0.05;
@@ -214,7 +227,8 @@ namespace MJRedux
         {
             VesselControl.SetThrottle(0);
             double elapsed = VesselControl.UT - _burnStartUT;
-            bool pass = System.Math.Abs(remaining) < 1.0 && elapsed < 3 * System.Math.Max(_node.BurnDuration, 1);
+            bool pass = System.Math.Abs(remaining) < 1.0 && elapsed < 3 * System.Math.Max(_node.BurnDuration / _maxThrottle, 1) + 5;
+            if (_accelFull > 0) LastAccel = _accelFull;
             Log($"finish {(pass ? "PASS" : "FAIL")}: {remaining:N2} m/s error, {_offAxis:N2} m/s off-axis, burned {elapsed:N1} s (planned {_node.BurnDuration:N1} s), full-throttle accel {_accelFull:N2} m/s^2");
             LogResult(vessel);
             NodeTools.Remove(vessel, _node);
@@ -232,7 +246,7 @@ namespace MJRedux
             Finished = true;
 
             // A circularize node is still to come at the moon: warp on to it.
-            if (ArrivalWatch.Pending && _autoWarp() && vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
+            if (_warpToArrival && ArrivalWatch.Pending && _autoWarp() && vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
                 VesselControl.WarpTo(vessel.Orbit.EndUT + 60);
         }
 

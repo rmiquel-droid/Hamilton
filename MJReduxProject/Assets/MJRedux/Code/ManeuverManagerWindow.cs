@@ -30,7 +30,6 @@ namespace MJRedux
 
         private static GameObject _window;
         private static VisualElement _list, _editor;
-        private static ScrollView _scroll;
         private static readonly List<Button> _rows = new List<Button>();
         private static readonly List<Button> _runButtons = new List<Button>();
         private static readonly List<Button> _deleteButtons = new List<Button>();
@@ -65,18 +64,15 @@ namespace MJRedux
             _selected = null;
 
             var shell = new AppShell { Title = "Maneuver Manager" };
-            shell.style.width = 500;
+            shell.style.width = 540;
             shell.CloseClicked += () => SetOpen(false);
 
             var body = GameUi.Body();
             shell.Add(body);
 
-            _scroll = new ScrollView();
-            _scroll.style.maxHeight = 180;
-            _scroll.style.flexGrow = 0;   // only as tall as the rows
-            _scroll.style.flexShrink = 0;
-            _list = _scroll.contentContainer;
-            body.Add(_scroll);
+            // shortcut: no scrolling, a ScrollView breaks the window frame height here; add one if long node lists get in the way.
+            _list = new VisualElement();
+            body.Add(_list);
 
             _editor = new VisualElement();
             _editor.style.marginTop = 6;
@@ -165,7 +161,6 @@ namespace MJRedux
             bool idle = Runner.Active == null;
 
             if (_rows.Count != nodes.Count) BuildRows(nodes.Count);
-            _scroll.style.display = nodes.Count == 0 ? DisplayStyle.None : DisplayStyle.Flex;
 
             for (int i = 0; i < nodes.Count; i++)
             {
@@ -223,6 +218,7 @@ namespace MJRedux
 
                 var row = new VisualElement();
                 row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Center;
                 select.style.flexGrow = 1;
                 select.style.flexShrink = 1;
                 row.Add(select);

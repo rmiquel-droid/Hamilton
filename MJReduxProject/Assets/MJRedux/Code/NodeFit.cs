@@ -24,6 +24,7 @@ namespace MJRedux
             for (int i = 0; i < FramesPerTry; i++) yield return null;
             Centre(vessel, node, plan.UT);
             for (int i = 0; i < FramesPerTry; i++) yield return null;
+            if (plan.NoFit) { result[0] = "burn " + node.BurnVector.magnitude.ToString("N1") + " m/s"; yield break; }
 
             Vector3d burn = node.BurnVector;
             var error = Residual(vessel, node, plan, wanted, mu);

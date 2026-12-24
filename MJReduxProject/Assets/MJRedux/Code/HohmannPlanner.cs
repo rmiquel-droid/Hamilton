@@ -20,6 +20,7 @@ namespace MJRedux
         private readonly double _approach;     // wanted closest approach to a vessel, m
         private readonly bool _retrograde;
         private readonly bool _circularize;
+        private readonly bool _correct;       // fix the course of a transfer already under way
 
         private IEnumerator _routine;
 
@@ -36,13 +37,14 @@ namespace MJRedux
         private int _tries;
         private Vector3d _burn;
 
-        public HohmannPlanner(VesselComponent vessel, double moonAlt, double approach, bool retrograde, bool circularize)
+        public HohmannPlanner(VesselComponent vessel, double moonAlt, double approach, bool retrograde, bool circularize, bool correct = false)
         {
             _vessel = vessel;
             _moonAlt = moonAlt;
             _approach = approach;
             _retrograde = retrograde;
             _circularize = circularize;
+            _correct = correct;
         }
 
         public override void Update()
@@ -71,6 +73,13 @@ namespace MJRedux
             if (orbit.eccentricity >= 1 || _target.eccentricity >= 1) { Status = "Both orbits must be closed"; yield break; }
             if (NodeTools.Nodes(_vessel).Count > 0) { Status = "Clear the existing nodes first"; yield break; }
 
+            if (_correct)
+            {
+                var correction = Correct(orbit);
+                while (correction.MoveNext()) yield return null;
+                yield break;
+            }
+
             // First guess: wait for the time when a half ellipse from here ends where the target will be.
             double mu = orbit.referenceBody.gravParameter;
             if (!FindDeparture(orbit, mu, out double departUT)) { Status = "No transfer window found"; yield break; }
@@ -93,7 +102,7 @@ namespace MJRedux
             if (failure != null) { Status = failure; yield break; }
 
             // Refine: try a step in delta-v or time, keep it when the prediction gets closer, else halve the steps.
-            double tolerance = _moon != null ? Math.Max(1000, 0.005 * _moonAlt) : Math.Max(10, 0.05 * _approach);
+            double tolerance = Tolerance();
             var refine = Refine(_node, new Vector3d(0, 0, dv), () => { Score(); return _error; },
                 Math.Max(2, Math.Abs(dv) * 0.01), orbit.period / 60, tolerance, VesselControl.UT + OrbitMath.MinLead);
             while (refine.MoveNext()) yield return null;
@@ -134,10 +143,42 @@ namespace MJRedux
             Status = summary;
         }
 
-        // Tries steps in prograde delta-v and time. A step that brings the score
+        // A small burn soon, on all three axes, that brings the predicted path back to the wanted arrival. A real
+        // burn never lands exactly on its node, and the miss grows with the length of the transfer.
+        private IEnumerator Correct(IKeplerPatch orbit)
+        {
+            double now = VesselControl.UT;
+            Minimum(now + 60, now + orbit.period, 720,
+                t => (orbit.GetRelativePositionAtUTZup(t) - _target.GetRelativePositionAtUTZup(t)).magnitude, out double arrival);
+            double ut = now + Math.Max(90, Math.Min(600, (arrival - now) * 0.1));
+            _transferTime = arrival - ut;
+
+            string failure = null;
+            var start = new Vector3d(0, 0, 0.01);
+            Status = "Creating the correction node...";
+            NodeTools.Create(_vessel, ut, start, n => _node = n, e => failure = e);
+            while (_node == null && failure == null) yield return null;
+            if (failure != null) { Status = failure; yield break; }
+
+            double tolerance = Tolerance();
+            var refine = Refine(_node, start, () => { Score(); return _error; }, 2, 0, tolerance, ut, true);
+            while (refine.MoveNext()) yield return null;
+            Log($"correction {(_error <= tolerance ? "PASS" : "FAIL")}: {_result}, {_tries} tries, x{_burn.x:N2} y{_burn.y:N2} z{_burn.z:N2} m/s");
+
+            if (_burn.magnitude < 0.05)
+            {
+                NodeTools.Remove(_vessel, _node);
+                Status = "No correction needed: " + _result;
+            }
+            else Status = $"Correction of {_burn.magnitude:N2} m/s: {_result}";
+        }
+
+        private double Tolerance() => _moon != null ? Math.Max(1000, 0.005 * _moonAlt) : Math.Max(10, 0.05 * _approach);
+
+        // Tries steps in delta-v and time (prograde only, or all three axes). A step that brings the score
         // down is kept; when none does, the steps are halved.
         private IEnumerator Refine(ManeuverNodeData node, Vector3d burn, Func<double> score,
-            double stepDv, double stepT, double tolerance, double earliestUT)
+            double stepDv, double stepT, double tolerance, double earliestUT, bool allAxes = false)
         {
             double bestUT = node.Time;
             _burn = burn;
@@ -148,12 +189,14 @@ namespace MJRedux
             while (_tries < MaxTries && _best > tolerance && stepDv > 0.001)
             {
                 bool improved = false;
-                for (int k = 0; k < 4 && !improved; k++)
+                for (int k = 0; k < (allAxes ? 8 : 4) && !improved; k++)
                 {
                     double ut = bestUT + (k == 2 ? stepT : k == 3 ? -stepT : 0);
-                    var next = new Vector3d(_burn.x, _burn.y,
+                    var next = new Vector3d(
+                        _burn.x + (k == 4 ? stepDv : k == 5 ? -stepDv : 0),
+                        _burn.y + (k == 6 ? stepDv : k == 7 ? -stepDv : 0),
                         _burn.z + (k == 0 ? stepDv : k == 1 ? -stepDv : 0));
-                    if (ut < earliestUT) continue;
+                    if (ut < earliestUT || (stepT == 0 && (k == 2 || k == 3))) continue;
 
                     NodeTools.Move(_vessel, node, ut, next);
                     for (int i = 0; i < FramesPerTry; i++) yield return null;
@@ -238,7 +281,10 @@ namespace MJRedux
                     double signed = _moonPatch.Periapsis * (backwards ? -1 : 1);
                     double wanted = (_moon.radius + _moonAlt) * (_retrograde ? -1 : 1);
                     _error = Math.Abs(signed - wanted);
-                    _result = $"Pe {(_moonPatch.Periapsis - _moon.radius) / 1000:N1} km, {(backwards ? "retrograde" : "prograde")}";
+                    // The correction burn can also turn the arrival toward the equator; each degree counts as 2 km.
+                    double tilt = _retrograde ? 180 - _moonPatch.inclination : _moonPatch.inclination;
+                    if (_correct) _error = Math.Sqrt(_error * _error + tilt * tilt * 2000 * 2000);
+                    _result = $"Pe {(_moonPatch.Periapsis - _moon.radius) / 1000:N1} km, {(backwards ? "retrograde" : "prograde")}, i {_moonPatch.inclination:N1}°";
                     return;
                 }
             }
@@ -312,6 +358,7 @@ namespace MJRedux
             Vector3d dv = _target.GetOrbitalVelocityAtUTZup(_arrivalUT) - v;
             var plan = OrbitMath.Make(_arrivalUT, r, v, dv, $"Match velocity: {dv.magnitude:N1} m/s");
             plan.Body = patch.referenceBody;
+            plan.NoFit = true;
             return plan;
         }
 

@@ -45,6 +45,8 @@ Read this section first. The "Game API from the reference code" and "Phase 2 pla
 
 ### Next session: start here
 
+**Tested by the user 2026-12-22:** window memory in session, ascent (defaults, 45° inclination, side boosters), manager edit/execute/delete (deleting the first node also removes the second: keep), planner execute all pass. Positions are lost on each `Test In Editor` (test folder rebuilt); check they persist in a real install. Unverified fix: manager list no longer scrolls (one-node layout). Open: Hohmann refuses existing nodes (so it cannot follow Match planes); one sluggish session, cause unknown (69 `could not refresh the map marker` warnings in that log). Local git repo at `MJRedux/` (nothing pushed). Next: plan phase 4, landing.
+
 1. Test phase 2c (Maneuver Manager, `ManeuverManagerWindow.cs`, written 2026-12-22). Node list and revert ran; layout, the "Execute" label and saved window positions changed afterwards and are untested. Check: node list, delta-v and time buttons, revert, delete, "Execute" with two nodes, and deleting the first of two nodes.
    - Then test phase 3 (Ascent: `AscentPilot`, `AscentWindow`, written 2026-12-22, compiles, never run). Launch from the KSC to 100 km at 0°, then grep `MJRedux TEST ascent`. Also try a side-booster rocket and a non-zero inclination. Left out by plan: max-Q limit, roll control, launch to target plane, retrograde. The README must credit K2-D2 (CC BY-SA 4.0) for the staging fuel check. First flight (2026-12-22) reached 88.5 x 91.2 km for a 90 km target, i 0.43° for 0° (small error, open). Afterwards changed, untested: turn defaults 2-51 km shape 0.75 (close to K2-D2), 4x physics warp while coasting, Maneuver Manager layout.
 2. In the same session fly one plane-change burn, then grep `MJRedux TEST` in `MJReduxProject/Logs/Editor.log` and compare the `result:` line (orbit reached against planned). This decides whether the "off-axis" leftover is a real error.
@@ -71,6 +73,9 @@ Read this section first. The "Game API from the reference code" and "Phase 2 pla
 - `HohmannPlanner`, `ArrivalWatch`, `NodeExecutor`, `Attitude`, `VesselControl`
 - `ManeuverManagerWindow` (phase 2c), `WindowMemory` (window positions, `windows.txt` in the mod folder)
 - `AscentPilot`, `AscentWindow` (phase 3)
+- `LaunchToTarget` (phase 3b, written 2026-12-22, compiles, never run): button in the Ascent window. Waits for the target plane, ascends to a parking orbit, match planes, Hohmann, match velocity (moon: ArrivalWatch circularizes). Logs `MJRedux TEST target`. To confirm in game: `launching, site N° from the predicted position` should be near 0 (else use GetRelSurfacePosition with ZupAtUT). Docking is still phase 5; landing (phase 4) is next.
+- Added 2026-12-22 after the first flights (compiles, never run): course correction (`HohmannPlanner` with `correct`, also "Course correction" in the Target Planner; LaunchToTarget flies it after the transfer), small burns use less throttle and finish at 0.02 m/s (`NodeExecutor`), velocity-match nodes skip `NodeFit` (`PlannedBurn.NoFit`; the fit turned a 338 m/s match into 408 m/s and ended 110 km off).
+- Second round, same day (compiles, never run): vessel targets finish with `Rendezvous` (node-free closed loop on relative position and velocity, also "Rendezvous now" in the Target Planner). The node match ended 26 km off because the game underestimates burn duration (planned 44 s, burned 87 s). Moon targets get a second correction half way; the correction also aims for low inclination.
 
 ### Findings (learned in the editor)
 

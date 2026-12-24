@@ -9,7 +9,7 @@ namespace MJRedux
     // Everything that needs a target: transfer, matching planes, matching velocity.
     public static class TargetPlannerWindow
     {
-        private static readonly string[] OpNames = { "Hohmann transfer", "Match planes", "Match velocity" };
+        private static readonly string[] OpNames = { "Hohmann transfer", "Match planes", "Match velocity", "Course correction", "Rendezvous" };
         private static readonly string[] NodeChoices = { "Earliest", "Ascending node", "Descending node" };
 
         private static GameObject _window;
@@ -52,7 +52,7 @@ namespace MJRedux
             body.Add(_where);
 
             _hohmann = new VisualElement();
-            _moonRow = GameUi.InputRow("Periapsis at the moon (km)", "30", out _, out _moonAlt);
+            _moonRow = GameUi.InputRow("Periapsis at target (km)", "30", out _, out _moonAlt);
             _vesselRow = GameUi.InputRow("Closest approach (m)", "200", out _, out _approach);
             _retrograde = GameUi.CheckBox("Retrograde arrival", false);
             _circularize = GameUi.CheckBox("Circularize at arrival", false);
@@ -78,11 +78,14 @@ namespace MJRedux
             _panel.Refresh();
         }
 
-        // A moon target takes a periapsis and a side; a vessel target takes a closest approach.
+        // A body target takes a periapsis and a side; a vessel target takes a closest approach.
         private static void UpdateOptions()
         {
             _where.style.display = _op.index == 1 ? DisplayStyle.Flex : DisplayStyle.None;
-            _hohmann.style.display = _op.index == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            bool correct = _op.index == 3;
+            _panel.CreateText = _op.index == 4 ? "Rendezvous" : "Create node";
+            _hohmann.style.display = _op.index == 0 || correct ? DisplayStyle.Flex : DisplayStyle.None;
+            _circularize.style.display = correct ? DisplayStyle.None : DisplayStyle.Flex;
             bool moon = VesselControl.Vessel()?.TargetObject?.IsCelestialBody ?? false;
             _moonRow.style.display = moon ? DisplayStyle.Flex : DisplayStyle.None;
             _vesselRow.style.display = moon ? DisplayStyle.None : DisplayStyle.Flex;
@@ -90,9 +93,9 @@ namespace MJRedux
         }
 
         // The orbit of the selected target, or null.
-        private static IKeplerPatch TargetOrbit(VesselComponent vessel)
+        internal static IKeplerPatch TargetOrbit(VesselComponent vessel)
         {
-            var target = vessel.TargetObject;
+            var target = vessel?.TargetObject;
             if (target == null) return null;
             if (target.IsCelestialBody) return target.CelestialBody?.Orbit;
             if (target.IsVessel) return target.Vessel?.Orbit;
@@ -107,7 +110,8 @@ namespace MJRedux
             var target = TargetOrbit(vessel);
             if (target == null) { NodePanel.Say("Select a target first"); return; }
 
-            if (_op.index == 0) { PlanHohmann(vessel); return; }
+            if (_op.index == 0 || _op.index == 3) { PlanHohmann(vessel); return; }
+            if (_op.index == 4) { Runner.Run(new Rendezvous(() => NodePanel.AutoWarp)); return; }
             if (!PlanStart.Get(vessel, out IKeplerPatch orbit, out double startUT)) { NodePanel.Say("Cannot find the path after the last node"); return; }
 
             PlannedBurn plan;
@@ -119,9 +123,7 @@ namespace MJRedux
             }
             else if (_where.index == 0)
             {
-                error = OrbitMath.Plan(Op.MatchPlanesAN, orbit, startUT, 0, target, out plan);
-                string other = OrbitMath.Plan(Op.MatchPlanesDN, orbit, startUT, 0, target, out var descending);
-                if (other == null && (error != null || descending.UT < plan.UT)) { plan = descending; error = null; }
+                error = OrbitMath.MatchPlanesEarliest(orbit, startUT, target, out plan);
             }
             else
             {
@@ -143,7 +145,7 @@ namespace MJRedux
                 return;
             }
             if (moonKm < 0 || approach < 0) { NodePanel.Say("The distance cannot be negative"); return; }
-            Runner.Run(new HohmannPlanner(vessel, moonKm * 1000, approach, _retrograde.value, _circularize.value));
+            Runner.Run(new HohmannPlanner(vessel, moonKm * 1000, approach, _retrograde.value, _circularize.value, _op.index == 3));
         }
     }
 }

@@ -15,6 +15,7 @@ namespace MJRedux
         public Vector3d Burn;
 
         public string Text;
+        public bool NoFit;   // only centre the node: fitting the whole orbit goes wrong for velocity matching (110 km miss)
 
         // Plane changes only: the plane before and the wanted plane (unit normals). Used to check the sign of the normal axis.
         public bool HasPlane;
@@ -77,6 +78,16 @@ namespace MJRedux
             return null;
         }
 
+        // Match planes at whichever node comes first.
+        public static string MatchPlanesEarliest(IKeplerPatch orbit, double startUT, IKeplerPatch target, out PlannedBurn plan)
+        {
+            string error = Plan(Op.MatchPlanesAN, orbit, startUT, 0, target, out plan);
+            string other = Plan(Op.MatchPlanesDN, orbit, startUT, 0, target, out var descending);
+            if (other == null && (error != null || descending.UT < plan.UT)) { plan = descending; error = null; }
+            return error;
+        }
+
+
         // Cancels the velocity difference to the target where the two come closest within the next orbit.
         public static string MatchVelocity(IKeplerPatch orbit, double startUT, IKeplerPatch target, out PlannedBurn plan)
         {
@@ -102,6 +113,7 @@ namespace MJRedux
             Vector3d dv = target.GetOrbitalVelocityAtUTZup(ut) - v;
             plan = Make(ut, r, v, dv, $"Match velocity at {Fmt.Dist(distance(ut))}: {dv.magnitude:N1} m/s");
             plan.Body = orbit.referenceBody;
+            plan.NoFit = true;
             return null;
         }
 
