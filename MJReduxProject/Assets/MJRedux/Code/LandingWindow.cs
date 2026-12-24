@@ -1,3 +1,4 @@
+using System;
 using UitkForKsp2.Controls;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -22,7 +23,7 @@ namespace MJRedux
             if (open && _window == null) Create();
             else if (!open && _window != null)
             {
-                Object.Destroy(_window);
+                UnityEngine.Object.Destroy(_window);
                 _window = null;
             }
         }
@@ -88,8 +89,7 @@ namespace MJRedux
             if (!ManeuverPlannerWindow.TryParse(_speed.value, out double speed)) { NodePanel.Say("Type a number first"); return; }
             if (speed < 0.5 || speed > 10) { NodePanel.Say("The touchdown speed must be between 0.5 and 10 m/s"); return; }
 
-            string error = LandingPilot.Check(vessel);
-            if (error != null) { NodePanel.Say(error); return; }
+            bool air = vessel.mainBody.hasAtmosphere;
             LandingTarget.CancelPick();
 
             // Empty fields: no target. Typed values count for the body the ship is at.
@@ -110,7 +110,11 @@ namespace MJRedux
                 if (picked) { latitude = LandingTarget.Latitude; longitude = LandingTarget.Longitude; }
                 else LandingTarget.Set(name, latitude, longitude);
             }
-            Runner.Run(new LandingPilot(speed, _gear.value, () => NodePanel.AutoWarp, aimed, latitude, longitude));
+            string error = air ? AtmoLandingPilot.Check(vessel, aimed) : LandingPilot.Check(vessel);
+            if (error != null) { NodePanel.Say(error); return; }
+            Func<bool> warp = () => NodePanel.AutoWarp;
+            Runner.Run(air ? (Controller)new AtmoLandingPilot(speed, _gear.value, warp, aimed, latitude, longitude)
+                : new LandingPilot(speed, _gear.value, warp, aimed, latitude, longitude));
         }
     }
 }

@@ -45,32 +45,15 @@ Read this section first. The "Game API from the reference code" and "Phase 2 pla
 
 ### Next session: start here (handoff of 2026-12-24)
 
-**Current job: phase 4b, landing on bodies with an atmosphere.** The user approved the plan below. No code for it exists yet. Start with step 1.
+**Phase 4b, landing on bodies with an atmosphere: written 2026-12-24. The user reports tests good (2026-12-24); the logs show one Kerbin landing without a target (2.0 m/s) and no targeted one. Duna test waits until planetary transfers exist (not planned yet).**
 
 Decisions by the user: parachutes slow the craft, the engine assists if it is still too fast; a landing target is wanted from the first version; the mod never stages on its own (it only arms parachutes).
 
-Approach: do not model drag. Read the game's own impact prediction and adjust the burns until it sits on the target.
+Code: `AtmoLandingPilot.cs` (deorbit node moved in time until the game's prediction is on target, plane change if more than 5 km aside, one correction node, entry, chute arming, engine braking, steering under chutes within 1 km), `ImpactReader.cs` (the game's prediction by reflection, lookup follows K2-D2: credit it in the README), `Descent.cs` (final descent shared with `LandingPilot.cs`, which now uses it too). `LandingWindow.cs` picks the pilot by `hasAtmosphere`.
 
-Flight: (1) check atmosphere, orbit or falling, chutes or engine; with a target, the game's prediction must be on in map and flight view and assume SAS or current attitude (tell the player which setting, never change it). (2) Plane change if the orbit does not pass over the target. (3) Deorbit node with periapsis low in the atmosphere, shifted in time until the predicted impact is on the target, then flown. (4) One small correction node above the atmosphere. (5) Entry: surface retrograde, warp up to 4x, arm chutes when safe. (6) Final: chutes; engine brakes near the ground if still too fast, and moves up to 1 km toward the target. (7) Report the distance. Without a target, skip 2 and 4.
+Unverified: whether the prediction allows for parachutes, whether it re-solves after a node moves, whether setting `armedToggle` arms the chute, how steering under a canopy behaves. Expect misses of kilometres.
 
-Steps:
-1. Check the APIs (read members with Mono.Cecil from `Packages/KSP2_x64/Ksp2Redux.dll`, do not guess).
-2. Move the final-descent code of `LandingPilot.cs` into a new `Descent.cs` that both pilots use.
-3. New `ImpactReader.cs` (reflection) and `AtmoLandingPilot.cs`.
-4. `LandingWindow.cs` picks the pilot by whether the body has an atmosphere.
-5. Log predicted against actual impact point, compile check, update this file.
-
-Reuse: `LandingMath.PlaneBurn`, `OrbitMath.Make` and `Plan(Op.SetPe)`, `PlanController`, `NodeExecutor`, `NodeTools`, `LandingTarget`.
-
-APIs found so far:
-- Prediction (read in K2-D2's `ReduxImpactPrediction.cs`, not yet in our editor): type `Redux.Simulation.ImpactPrediction.ImpactPredictionSystem, Ksp2Redux`; static non-public field `_running`; properties `Flown` and `Planned` (after maneuver nodes), each with `Vessel`, `Body`, `Result`. Result fields: `Status` (0-1 calculating, 2 impact, other none), `BodyPosition` (double3 x,y,z in `body.transform.bodyFrame`, rotation already applied; convert with `body.GetLatLonAltFromRadius`), `ImpactUniversalTime`, `SnapshotUniversalTime`, `IsApproximate`. Settings on `KSP.Game.PersistentProfileManager.Settings`: `ImpactPredictionAttitude` (`Current` or `SAS`), `ShowImpactPredictionInMap`, `ShowImpactPredictionInFlight`.
-- Parachutes (seen in the game DLL): `KSP.Modules.Module_Parachute` has public `ArmChute`, `DeployNow`, `CutParachute`, `MaxSafeVelocityAtLocalBody`; `Data_Parachute` has `deployState`, `armedToggle`, `deploymentSafetyState`, `deployAltitude`, `minAirPressureToOpen`. How to reach them from a `VesselComponent` is still to be found.
-
-Unverified: whether the prediction allows for parachutes, how fast it updates after a node change, whether arming from the mod works. Expect misses of kilometres.
-
-Test checklist to give the user (quicksave, copy of a campaign): Kerbin capsule with chutes, no target; Kerbin with a target; Duna with chutes and engine; no chutes and no engine (must refuse); a Mun landing (its descent code moves).
-
-Left out: entry steering, engine-only landing, heat warnings, auto-staging, slope avoidance. Credit K2-D2 in the README for the prediction reading.
+Left out: entry steering, engine-only landing, heat warnings, auto-staging, slope avoidance.
 
 **Airless landing, waiting for a user test:** braking prediction and second correction, safer move-over, zero-thrust tolerance. The last "crash" was the craft running out of fuel. A targeted landing with inclination change ended within a few hundred metres.
 

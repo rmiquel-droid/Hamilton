@@ -15,26 +15,17 @@ namespace MJRedux
         private const double PlanThrust = 0.9;    // share of full thrust the braking is timed for
         private const double MinTwr = 1.2;        // full thrust over surface gravity
         private const double HandOverSpeed = 10;  // m/s surface speed where braking turns into touching down
-        private const double MaxTiltDeg = 20;     // lean while coming straight down
-        private const double DriftTiltDeg = 45;   // lean while stopping the sideways drift
-        private const double DriftSpeed = 1;      // m/s sideways that counts as drifting
-        private const double DriftFloor = 30;     // m above ground under which the descent no longer waits for the drift
         private const double AimDeg = 30;         // no braking thrust while pointing further off than this
         private const double GearAt = 500;        // m above ground
         private const double WarpMargin = 30;     // s before braking at 1x, to turn the ship
 
         private const double PlaneMiss = 3000;    // m of miss before a plane change is worth it
-        private const double MoveRange = 3000;    // m from the target the final sideways move covers
-        private const double HoverHeight = 200;   // m above ground while moving over
-        private const double MoveSpeed = 12;      // m/s at most while moving over
-        private const double LookAhead = 400;     // m of ground checked in the direction of travel
         private const double LateCorrection = 300; // s before braking for the second correction
         private const double BrakeTiltDeg = 10;   // sideways steering while braking
         private const double MaxCorrection = 60;  // m/s
         private const int SearchOrbits = 3;       // how far ahead the deorbit moment is looked for
         private const int SearchSteps = 36;       // moments tried per orbit
 
-        private readonly double _touchSpeed;
         private readonly bool _gear;
         private readonly Func<bool> _autoWarp;
         private readonly bool _aimed;             // there is a target
@@ -54,12 +45,11 @@ namespace MJRedux
         private double _requestedUT = double.NaN, _warpEndUT = double.NaN;
         private bool _gearDone;
         private double _nextLogUT;
-        private string _lastTouch = "";
-        private double _full, _fullUT;            // the last thrust reading that was not zero
+        private readonly Descent _descent;
 
         public LandingPilot(double touchSpeed, bool gear, Func<bool> autoWarp, bool aimed, double latitude, double longitude)
         {
-            _touchSpeed = touchSpeed;
+            _descent = new Descent(touchSpeed, Log);
             _gear = gear;
             _autoWarp = autoWarp;
             _aimed = aimed;
@@ -71,7 +61,6 @@ namespace MJRedux
         public static string Check(VesselComponent vessel)
         {
             var body = vessel.mainBody;
-            if (body.hasAtmosphere) return "Only bodies without atmosphere for now";
             if (vessel.LandedOrSplashed) return "Already on the ground";
             if (NodeTools.Nodes(vessel).Count > 0) return "Clear the maneuver nodes first";
             double accel = VesselControl.FullAcceleration(vessel);
@@ -94,7 +83,7 @@ namespace MJRedux
             Vector3d r = orbit.GetRelativePositionAtUTZup(now);
             Vector3d v = orbit.GetOrbitalVelocityAtUTZup(now);
             double mu = body.gravParameter;
-            double spin = Spin(body);
+            double spin = Ground.Spin(body);
             Vector3d surface = LandingMath.SurfaceVelocity(r, v, spin);
             double altitude = vessel.AltitudeFromTerrain;
 
@@ -103,7 +92,7 @@ namespace MJRedux
                 if (vessel.LandedOrSplashed)
                 {
                     string miss = _aimed ? $", {Fmt.Dist(LandingMath.GroundDistance(r, Target(body, spin)))} from the target" : "";
-                    Log($"landed at {surface.magnitude:N1} m/s (just before: {_lastTouch}){miss}");
+                    Log($"landed at {surface.magnitude:N1} m/s (just before: {_descent.Last}){miss}");
                     End("Landed" + miss);
                     return;
                 }
@@ -152,12 +141,12 @@ namespace MJRedux
         {
             var body = vessel.mainBody;
             // The terrain lookup is checked against the game's own radar height once.
-            Log($"start: height {altitude:N0} m, own lookup {Height(body, r, 0, spin):N0} m, thrust {VesselControl.FullAcceleration(vessel):N1} m/s²");
+            Log($"start: height {altitude:N0} m, own lookup {Ground.Height(body, r, 0, spin):N0} m, thrust {VesselControl.FullAcceleration(vessel):N1} m/s²");
 
             if (_aimed)
             {
                 // The same conversion used for the target must put the ship where it is, or the target would be elsewhere.
-                double off = LandingMath.GroundDistance(SurfacePoint(body, vessel.Latitude, vessel.Longitude), r);
+                double off = LandingMath.GroundDistance(Ground.SeaPoint(body, vessel.Latitude, vessel.Longitude), r);
                 Log($"target {_latitude:N4}, {_longitude:N4}; own position check off by {off:N0} m");
                 if (off > 2000) { End($"Cannot place the target correctly ({Fmt.Dist(off)} off): clear it to land anywhere"); return; }
             }
@@ -178,11 +167,11 @@ namespace MJRedux
             var orbit = vessel.Orbit;
             if (orbit.eccentricity >= 1) { End("This orbit is not closed"); yield break; }
 
-            double start = VesselControl.UT, mu = body.gravParameter, spin = Spin(body), period = orbit.period;
+            double start = VesselControl.UT, mu = body.gravParameter, spin = Ground.Spin(body), period = orbit.period;
             double accel = VesselControl.FullAcceleration(vessel) * PlanThrust;
             Vector3d target = Target(body, spin);
             double periapsis = target.magnitude - Depth(body);
-            Func<Vector3d, double, double> height = (p, t) => Height(body, p, t - (VesselControl.UT - start), spin);
+            Func<Vector3d, double, double> height = (p, t) => Ground.Height(body, p, t - (VesselControl.UT - start), spin);
 
             Vector3d DeorbitBurn(double offset)
             {
@@ -220,20 +209,8 @@ namespace MJRedux
 
             if (bestMiss > PlaneMiss && !_planeChanged)
             {
-                double turnAt = 0, cheapest = double.PositiveInfinity;
-                Vector3d turn = target;
-                for (int i = 0; i < 72; i++)
-                {
-                    double offset = 120 + i * period / 72;
-                    Vector3d dv = LandingMath.PlaneBurn(orbit.GetRelativePositionAtUTZup(start + offset),
-                        orbit.GetOrbitalVelocityAtUTZup(start + offset), offset, mu, spin, target);
-                    if (dv.magnitude < cheapest) { cheapest = dv.magnitude; turnAt = offset; turn = dv; }
-                }
-                Log($"plane change of {cheapest:N1} m/s in {turnAt:N0} s");
+                var node = PlanePlan(orbit, start, period, mu, spin, target);
                 _planeChanged = true;
-                var node = OrbitMath.Make(start + turnAt, orbit.GetRelativePositionAtUTZup(start + turnAt),
-                    orbit.GetOrbitalVelocityAtUTZup(start + turnAt), turn, $"Plane change to the target: {cheapest:N1} m/s");
-                node.Body = orbit.referenceBody;
                 Fly(vessel, node, Mode.Aim);
                 yield break;
             }
@@ -243,6 +220,25 @@ namespace MJRedux
                 orbit.GetOrbitalVelocityAtUTZup(start + best), DeorbitBurn(best), "Deorbit onto the target");
             burn.Body = orbit.referenceBody;
             Fly(vessel, burn, Mode.Correct);
+        }
+
+        // The cheapest burn in the next orbit that turns the plane over the target.
+        internal static PlannedBurn PlanePlan(IKeplerPatch orbit, double start, double period, double mu, double spin, Vector3d target)
+        {
+            double turnAt = 0, cheapest = double.PositiveInfinity;
+            Vector3d turn = target;
+            for (int i = 0; i < 72; i++)
+            {
+                double offset = 120 + i * period / 72;
+                Vector3d dv = LandingMath.PlaneBurn(orbit.GetRelativePositionAtUTZup(start + offset),
+                    orbit.GetOrbitalVelocityAtUTZup(start + offset), offset, mu, spin, target);
+                if (dv.magnitude < cheapest) { cheapest = dv.magnitude; turnAt = offset; turn = dv; }
+            }
+            Log($"plane change of {cheapest:N1} m/s in {turnAt:N0} s");
+            var node = OrbitMath.Make(start + turnAt, orbit.GetRelativePositionAtUTZup(start + turnAt),
+                orbit.GetOrbitalVelocityAtUTZup(start + turnAt), turn, $"Plane change to the target: {cheapest:N1} m/s");
+            node.Body = orbit.referenceBody;
+            return node;
         }
 
         private void Fly(VesselComponent vessel, PlannedBurn plan, Mode after)
@@ -284,7 +280,7 @@ namespace MJRedux
                 _correctionDone = true;
                 _corrections++;
                 double miss = LandingMath.Correction(r, v, mu, spin, full * PlanThrust,
-                    (p, t) => Height(body, p, t, spin), Target(body, spin), out var dv);
+                    (p, t) => Ground.Height(body, p, t, spin), Target(body, spin), out var dv);
                 Log($"correction {_corrections}: {dv.magnitude:N1} m/s leaves a miss of {miss:N0} m");
                 if (dv.magnitude < 0.2 || dv.magnitude > MaxCorrection) { _mode = Mode.Coast; return; }
                 _burn = dv;
@@ -309,7 +305,7 @@ namespace MJRedux
             if (accel <= 0) { End("No active engine: stage or check the fuel"); return; }
             VesselControl.SetThrottle(0);
 
-            if (LandingMath.Clearance(r, v, mu, spin, accel, (p, t) => Height(body, p, t, spin)) <= LandingMath.Gate)
+            if (LandingMath.Clearance(r, v, mu, spin, accel, (p, t) => Ground.Height(body, p, t, spin)) <= LandingMath.Gate)
             {
                 Log($"braking starts at {vessel.AltitudeFromTerrain:N0} m, {surface.magnitude:N0} m/s");
                 VesselControl.StopWarp();
@@ -352,7 +348,7 @@ namespace MJRedux
                 return;
             }
 
-            Func<Vector3d, double, double> height = (p, t) => Height(body, p, t, spin);
+            Func<Vector3d, double, double> height = (p, t) => Ground.Height(body, p, t, spin);
             double share = LandingMath.Throttle(r, v, mu, spin, full, height);
             Vector3d thrust = surface.normalized * (-share * full);
 
@@ -387,7 +383,7 @@ namespace MJRedux
             double step = Math.Max(2, period / 400);
 
             bool Due(double at) => LandingMath.Clearance(orbit.GetRelativePositionAtUTZup(at), orbit.GetOrbitalVelocityAtUTZup(at),
-                mu, spin, accel, (p, t) => Height(body, p, at - now + t, spin)) <= LandingMath.Gate;
+                mu, spin, accel, (p, t) => Ground.Height(body, p, at - now + t, spin)) <= LandingMath.Gate;
 
             double low = now;
             while (low < now + period && !Due(low + step)) low += step;
@@ -426,111 +422,21 @@ namespace MJRedux
             VesselControl.SlowWarp(wait, margin);
         }
 
-        // First stops the sideways drift (flying over to the target, if it is close enough) while barely descending,
-        // then comes straight down, slower near the ground.
         private void TouchDown(VesselComponent vessel, Vector3d r, Vector3d surface, double mu, double spin, double altitude)
         {
             double full = Thrust(vessel);
             if (full <= 0) { End("No active engine: stage or check the fuel"); return; }
-
-            Vector3d up = r.normalized;
-            double g = mu / (r.magnitude * r.magnitude);
-            double falling = -Vector3d.Dot(surface, up);
-            Vector3d sideways = surface + up * falling;
-
-            // The sideways speed wanted: toward the target, slower as it gets near.
-            Vector3d wantedSideways = up * 0;
-            double distance = 0;
-            if (_aimed)
-            {
-                Vector3d to = Target(vessel.mainBody, spin) - r;
-                to -= up * Vector3d.Dot(to, up);
-                distance = to.magnitude;
-                if (distance > MoveRange) distance = 0; // too far: land here
-                else if (distance > 1) wantedSideways = to.normalized * Math.Min(MoveSpeed, distance * 0.15);
-            }
-
-            // The radar only sees straight down: look along the way for ground that rises.
-            double clear = altitude;
-            if (distance > 10)
-            {
-                Vector3d ahead = wantedSideways.normalized;
-                for (double d = 50; d <= Math.Min(LookAhead, distance); d += 50)
-                    clear = Math.Min(clear, Height(vessel.mainBody, r + ahead * d, 0, spin));
-                if (clear < HoverHeight / 2) wantedSideways = up * 0; // stop and climb first
-            }
-
-            Vector3d slip = sideways - wantedSideways;
-            bool moving = distance > 10 && altitude > DriftFloor;
-            bool drifting = moving || (slip.magnitude > DriftSpeed && altitude > DriftFloor);
-
-            // No faster than half the spare thrust can stop in the height left.
-            double wanted = Math.Min(Math.Min(20, altitude / 8), Math.Sqrt(Math.Max(0, full - g) * Math.Max(0, altitude)));
-            if (moving) wanted = Math.Max(-15, Math.Min(10, (clear - HoverHeight) / 8));
-            else wanted = drifting ? Math.Min(wanted, 1) : Math.Max(_touchSpeed, wanted);
-            double vertical = Math.Max((drifting ? 0.6 : 0.2) * g, g + (falling - wanted));
-            Vector3d push = slip * -0.5;
-            double limit = vertical * Math.Tan((drifting ? DriftTiltDeg : MaxTiltDeg) * Math.PI / 180);
-            if (push.magnitude > limit) push = push.normalized * limit;
-            Vector3d thrust = up * vertical + push;
-
-            double off = Attitude.PointZup(vessel, thrust);
-            double throttle = off >= 0 && off < AimDeg ? Math.Min(1, thrust.magnitude / full) : 0;
-            VesselControl.SetThrottle((float)throttle);
-            VesselControl.SlowWarp(0, 0);
-            Status = moving ? $"Moving over: {Fmt.Dist(distance)} to go, {Fmt.Dist(altitude)} up"
-                : drifting ? $"Stopping drift: {Fmt.Dist(altitude)}, {sideways.magnitude:N1} m/s sideways"
-                : $"Touching down: {Fmt.Dist(altitude)}, {falling:N1} m/s";
-            _lastTouch = $"falling {falling:N1} m/s, sideways {sideways.magnitude:N1} m/s";
-            if (VesselControl.UT >= _nextLogUT)
-            {
-                _nextLogUT = VesselControl.UT + 3;
-                Log($"descent: height {altitude:N0} m (ahead {clear:N0} m), {_lastTouch}, target {distance:N0} m away, throttle {throttle:N2}, nose {off:N0}° off");
-            }
+            Status = _descent.Update(vessel, r, surface, mu, spin, altitude, full,
+                _aimed ? Target(vessel.mainBody, spin) : (Vector3d?)null, false);
         }
 
-        // The game's engine list can read empty for a moment. Giving up then would leave the ship falling with the
-        // engine off, so zero only counts after it has lasted a few seconds.
-        private double Thrust(VesselComponent vessel)
-        {
-            double full = VesselControl.FullAcceleration(vessel);
-            if (full > 0) { _full = full; _fullUT = VesselControl.UT; return full; }
-            if (VesselControl.UT - _fullUT > 3) return 0;
-            Log($"thrust read as zero at {vessel.AltitudeFromTerrain:N0} m, using the last value");
-            return _full;
-        }
-
-        private static double Spin(CelestialBodyComponent body) =>
-            body.rotationPeriod > 0 ? 2 * Math.PI / body.rotationPeriod : 0;
+        private double Thrust(VesselComponent vessel) => _descent.Thrust(vessel);
 
         // How far below the ground the deorbit burn puts the periapsis.
         private static double Depth(CelestialBodyComponent body) => Math.Max(2000, 0.02 * body.radius);
 
-        // A latitude and longitude at sea level as a position in the orbit's Zup frame, as the body lies now.
-        private static Vector3d SurfacePoint(CelestialBodyComponent body, double latitude, double longitude)
-        {
-            var position = new Position(body.transform.bodyFrame, body.GetRelSurfacePosition(latitude, longitude, 0));
-            Vector3d local = body.SimulationObject.transform.celestialFrame.ToLocalPosition(position);
-            return new Vector3d(local.x, local.z, local.y);
-        }
-
         // The target on the ground, as the body lies now.
-        private Vector3d Target(CelestialBodyComponent body, double spin)
-        {
-            Vector3d sea = SurfacePoint(body, _latitude, _longitude);
-            return sea.normalized * (sea.magnitude - Height(body, sea, 0, spin));
-        }
-
-        // Height above the terrain at a position `seconds` from now. The position is turned back with the body's
-        // rotation, because the terrain can only be looked up as it lies now.
-        private static double Height(CelestialBodyComponent body, Vector3d r, double seconds, double spin)
-        {
-            Vector3d p = LandingMath.Turn(r, -spin * seconds);
-            // Zup to the game's Y-up frame (as K2-D2 does): swap Y and Z.
-            var position = new Position(body.SimulationObject.transform.celestialFrame, new Vector3d(p.x, p.z, p.y));
-            body.GetAltitudeFromTerrain(position, out double height, out double _);
-            return height;
-        }
+        private Vector3d Target(CelestialBodyComponent body, double spin) => Ground.Point(body, _latitude, _longitude);
 
         private void End(string status)
         {
