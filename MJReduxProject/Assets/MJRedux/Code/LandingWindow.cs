@@ -8,7 +8,9 @@ namespace MJRedux
     public static class LandingWindow
     {
         private static GameObject _window;
-        private static TextField _speed;
+        private static TextField _speed, _latitude, _longitude;
+        private static Button _pick, _clear;
+        private static int _shown;
         private static Toggle _gear, _autoWarp;
         private static Button _land, _abort;
         private static Label _status;
@@ -41,6 +43,13 @@ namespace MJRedux
             _autoWarp.RegisterValueChangedCallback(e => NodePanel.AutoWarp = e.newValue);
             body.Add(_autoWarp);
 
+            body.Add(GameUi.InputRow("Target latitude", "", out _, out _latitude));
+            body.Add(GameUi.InputRow("Target longitude", "", out _, out _longitude));
+            _pick = GameUi.ActionButton("Pick on map", LandingTarget.Pick);
+            _clear = GameUi.ActionButton("Clear target", LandingTarget.Clear);
+            body.Add(GameUi.ButtonRow(_pick, _clear));
+            _shown = -1; // fill the fields from the current target
+
             _land = GameUi.ActionButton("Land", Land);
             _abort = GameUi.ActionButton("Abort", () => { Runner.Halt(); NodePanel.Say("Aborted"); });
             body.Add(GameUi.ButtonRow(_land, _abort));
@@ -57,6 +66,14 @@ namespace MJRedux
         private static void Refresh()
         {
             if (_window == null) return;
+            LandingTarget.Refresh();
+            if (_shown != LandingTarget.Changes)
+            {
+                _shown = LandingTarget.Changes;
+                bool has = LandingTarget.Body != null;
+                _latitude.value = has ? LandingTarget.Latitude.ToString("F4") : "";
+                _longitude.value = has ? LandingTarget.Longitude.ToString("F4") : "";
+            }
             bool running = Runner.Active != null;
             _land.SetEnabled(!running && VesselControl.Vessel() != null);
             _abort.SetEnabled(running);
@@ -73,7 +90,27 @@ namespace MJRedux
 
             string error = LandingPilot.Check(vessel);
             if (error != null) { NodePanel.Say(error); return; }
-            Runner.Run(new LandingPilot(speed, _gear.value, () => NodePanel.AutoWarp));
+            LandingTarget.CancelPick();
+
+            // Empty fields: no target. Typed values count for the body the ship is at.
+            bool aimed = _latitude.value.Trim() != "" || _longitude.value.Trim() != "";
+            double latitude = 0, longitude = 0;
+            if (aimed)
+            {
+                if (!ManeuverPlannerWindow.TryParse(_latitude.value, out latitude) || !ManeuverPlannerWindow.TryParse(_longitude.value, out longitude)
+                    || latitude < -90 || latitude > 90 || longitude < -360 || longitude > 360)
+                {
+                    NodePanel.Say("Type both a latitude and a longitude, or clear both");
+                    return;
+                }
+                string name = vessel.mainBody.bodyName;
+                bool picked = LandingTarget.Body != null && _latitude.value == LandingTarget.Latitude.ToString("F4")
+                    && _longitude.value == LandingTarget.Longitude.ToString("F4");
+                if (picked && LandingTarget.Body != name) { NodePanel.Say($"The target is on {LandingTarget.Body}, the ship is at {name}"); return; }
+                if (picked) { latitude = LandingTarget.Latitude; longitude = LandingTarget.Longitude; }
+                else LandingTarget.Set(name, latitude, longitude);
+            }
+            Runner.Run(new LandingPilot(speed, _gear.value, () => NodePanel.AutoWarp, aimed, latitude, longitude));
         }
     }
 }

@@ -39,11 +39,46 @@ Only one controller may drive the vessel at a time. Starting a module stops the 
 - Target (ref): `vessel.TargetObject` with `.CelestialBody`, `.Vessel`, `.Part` (docking port is a part).
 - Orbit math (ref): FlightPlanRedux contains a port of MechJeb's `OrbitalManeuverCalculator` and `MechJebLib` (circularize, inclination, match planes, Hohmann/Lambert, suicide burn countdown). No Harmony patches are used by either mod.
 
-## Status (as of 2026-12-22)
+## Status (as of 2026-12-24)
 
 Read this section first. The "Game API from the reference code" and "Phase 2 plan" sections below are the original plan and are partly outdated.
 
-### Next session: start here
+### Next session: start here (handoff of 2026-12-24)
+
+**Current job: phase 4b, landing on bodies with an atmosphere.** The user approved the plan below. No code for it exists yet. Start with step 1.
+
+Decisions by the user: parachutes slow the craft, the engine assists if it is still too fast; a landing target is wanted from the first version; the mod never stages on its own (it only arms parachutes).
+
+Approach: do not model drag. Read the game's own impact prediction and adjust the burns until it sits on the target.
+
+Flight: (1) check atmosphere, orbit or falling, chutes or engine; with a target, the game's prediction must be on in map and flight view and assume SAS or current attitude (tell the player which setting, never change it). (2) Plane change if the orbit does not pass over the target. (3) Deorbit node with periapsis low in the atmosphere, shifted in time until the predicted impact is on the target, then flown. (4) One small correction node above the atmosphere. (5) Entry: surface retrograde, warp up to 4x, arm chutes when safe. (6) Final: chutes; engine brakes near the ground if still too fast, and moves up to 1 km toward the target. (7) Report the distance. Without a target, skip 2 and 4.
+
+Steps:
+1. Check the APIs (read members with Mono.Cecil from `Packages/KSP2_x64/Ksp2Redux.dll`, do not guess).
+2. Move the final-descent code of `LandingPilot.cs` into a new `Descent.cs` that both pilots use.
+3. New `ImpactReader.cs` (reflection) and `AtmoLandingPilot.cs`.
+4. `LandingWindow.cs` picks the pilot by whether the body has an atmosphere.
+5. Log predicted against actual impact point, compile check, update this file.
+
+Reuse: `LandingMath.PlaneBurn`, `OrbitMath.Make` and `Plan(Op.SetPe)`, `PlanController`, `NodeExecutor`, `NodeTools`, `LandingTarget`.
+
+APIs found so far:
+- Prediction (read in K2-D2's `ReduxImpactPrediction.cs`, not yet in our editor): type `Redux.Simulation.ImpactPrediction.ImpactPredictionSystem, Ksp2Redux`; static non-public field `_running`; properties `Flown` and `Planned` (after maneuver nodes), each with `Vessel`, `Body`, `Result`. Result fields: `Status` (0-1 calculating, 2 impact, other none), `BodyPosition` (double3 x,y,z in `body.transform.bodyFrame`, rotation already applied; convert with `body.GetLatLonAltFromRadius`), `ImpactUniversalTime`, `SnapshotUniversalTime`, `IsApproximate`. Settings on `KSP.Game.PersistentProfileManager.Settings`: `ImpactPredictionAttitude` (`Current` or `SAS`), `ShowImpactPredictionInMap`, `ShowImpactPredictionInFlight`.
+- Parachutes (seen in the game DLL): `KSP.Modules.Module_Parachute` has public `ArmChute`, `DeployNow`, `CutParachute`, `MaxSafeVelocityAtLocalBody`; `Data_Parachute` has `deployState`, `armedToggle`, `deploymentSafetyState`, `deployAltitude`, `minAirPressureToOpen`. How to reach them from a `VesselComponent` is still to be found.
+
+Unverified: whether the prediction allows for parachutes, how fast it updates after a node change, whether arming from the mod works. Expect misses of kilometres.
+
+Test checklist to give the user (quicksave, copy of a campaign): Kerbin capsule with chutes, no target; Kerbin with a target; Duna with chutes and engine; no chutes and no engine (must refuse); a Mun landing (its descent code moves).
+
+Left out: entry steering, engine-only landing, heat warnings, auto-staging, slope avoidance. Credit K2-D2 in the README for the prediction reading.
+
+**Airless landing, waiting for a user test:** braking prediction and second correction, safer move-over, zero-thrust tolerance. The last "crash" was the craft running out of fuel. A targeted landing with inclination change ended within a few hundred metres.
+
+**Also open:** a `NullReferenceException` once in a launch-to-target run (not examined); weak-engine and Kerbin refusals, abort during braking and far Rendezvous never tested; window positions are lost on each `Test In Editor`. Later: docking (phase 5), README with credits, release.
+
+**Checking without Unity:** `..\Tools\mjredux-check\check.rsp` compiles the mod with Unity's csc (run from `MJReduxProject`; add new `.cs` files to the rsp): `"C:/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Data/DotNetSdk/dotnet.exe" ".../DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll" -nologo @<full path to check.rsp>`. Math tests: copy `LandingMath.cs` into `..\Tools\mjredux-check\landtest`, then `dotnet run -c Release` there with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_GENERATE_ASPNET_CERTIFICATE=false`. Before editing scripts, check the user is not in play mode (`MJReduxProject/Temp/__Backupscenes` exists only in play mode).
+
+### Older notes (2026-12-22)
 
 **Tested by the user 2026-12-22:** window memory in session, ascent (defaults, 45° inclination, side boosters), manager edit/execute/delete (deleting the first node also removes the second: keep), planner execute all pass. Positions are lost on each `Test In Editor` (test folder rebuilt); check they persist in a real install. Unverified fix: manager list no longer scrolls (one-node layout). Open: Hohmann refuses existing nodes (so it cannot follow Match planes); one sluggish session, cause unknown (69 `could not refresh the map marker` warnings in that log). Local git repo at `MJRedux/` (nothing pushed). Next: plan phase 4, landing.
 
@@ -78,6 +113,9 @@ Read this section first. The "Game API from the reference code" and "Phase 2 pla
 - Second round, same day (compiles, never run): vessel targets finish with `Rendezvous` (node-free closed loop on relative position and velocity, also "Rendezvous now" in the Target Planner). The node match ended 26 km off because the game underestimates burn duration (planned 44 s, burned 87 s). Moon targets get a second correction half way; the correction also aims for low inclination.
 - Phase 4, landing, first version (2026-12-24, compiles, never run in game): `LandingPilot`, `LandingWindow`, `LandingMath` (braking simulation, checked outside Unity). Airless bodies only, no target spot, no auto-staging, no slope avoidance. Logs `MJRedux TEST landing`. To confirm: the `start:` line compares our terrain lookup with the game radar height.
 - After the first landing (2026-12-24): landed on the first try at 5.4 m/s. Changed since, untested: braking now ends about 200 m up and nearly stopped, drift is removed before descending; launch to target now circularizes at the moon itself (before, the node was only created, never flown); the executor and the waits slow a manual warp.
+- Targeted landing (2026-12-24, compiles, targeting math checked outside Unity, never run in game): `LandingTarget` (the game's waypoint placement by reflection, one marker "MJRedux target"), and in `LandingPilot` plane change, deorbit search, node-free correction burn, side steering while braking, sideways move up to 3 km. To confirm: the picker starts from our button; `own position check off by` is near 0 (else the target conversion is wrong).
+- First targeted flights (2026-12-24): picker, marker, coordinate check and plane change work. Braking ended 1.3 km short and the 20 m/s move-over flew into rising ground (29 m/s impact). Changed since, untested: finer prediction in the correction, a second correction 5 min before braking, move-over at 12 m/s that looks 400 m ahead and climbs first.
+- Second targeted flight: all good until the move-over, then the craft free fell (impact 25 m/s matches a fall from the last logged 188 m). The controller had stopped without logging; suspected a momentary zero thrust reading (or an empty tank). Changed, untested: zero thrust must last 3 s before giving up, and every end is logged.
 
 ### Findings (learned in the editor)
 
