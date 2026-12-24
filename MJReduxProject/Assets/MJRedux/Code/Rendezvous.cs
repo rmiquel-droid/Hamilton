@@ -77,14 +77,14 @@ namespace MJRedux
                     Log($"next burn expected in {_nextUT - now:N0} s, {Fmt.Dist(distance)} from the target");
                 }
                 double wait = _nextUT - now;
-                Point(vessel, Change(orbit, target, Math.Max(now, _nextUT), out _, out _, out _));
+                Attitude.PointZup(vessel, Change(orbit, target, Math.Max(now, _nextUT), out _, out _, out _));
                 Warp(now, wait);
                 Status = $"{Fmt.Dist(distance)}, {speed:N1} m/s: next burn in {Fmt.Time(Math.Max(0, wait))}";
                 return;
             }
 
             Warp(now, 0);
-            double off = Point(vessel, change);
+            double off = Attitude.PointZup(vessel, change);
             bool thrust = off >= 0 && off < AimDeg;
             VesselControl.SetThrottle(thrust ? (float)Math.Max(0.01, Math.Min(1, error / accel)) : 0);
 
@@ -140,24 +140,7 @@ namespace MJRedux
             }
 
             if (now < _warpEndUT && wait > 0) return; // the game's own warp-to slows itself down
-
-            var warp = VesselControl.Game?.ViewController?.TimeWarp;
-            if (warp == null || warp.CurrentRateIndex <= 0) return;
-            double allowed = wait <= WarpMargin ? 1 : Math.Max(1, (wait - WarpMargin) / 3);
-            int index = warp.CurrentRateIndex;
-            while (index > 0 && warp.GetRate(index) > allowed) index--;
-            if (index < warp.CurrentRateIndex) warp.SetRateIndex(index, wait <= WarpMargin);
-        }
-
-        // Turns the nose to a direction given in the orbit's Zup frame. Returns the degrees still off, or -1.
-        private static double Point(VesselComponent vessel, Vector3d direction)
-        {
-            double now = VesselControl.UT;
-            Vector3d up = vessel.Orbit.GetRelativePositionAtUTZup(now).normalized;
-            Vector3d east = Vector3d.Cross(new Vector3d(0, 0, 1), up).normalized;
-            Vector3d north = Vector3d.Cross(up, east);
-            Vector3d d = direction.normalized;
-            return Attitude.PointAt(vessel, Vector3d.Dot(d, east), Vector3d.Dot(d, north), Vector3d.Dot(d, up));
+            VesselControl.SlowWarp(wait, WarpMargin);
         }
 
         private void End(string status)

@@ -34,6 +34,38 @@ namespace MJRedux
             autopilot.SetMode(mode);
         }
 
+        // Full thrust of the engines that can fire now, divided by the mass (K2-D2's way of reading it).
+        public static double FullAcceleration(VesselComponent vessel)
+        {
+            var engines = vessel?.VesselDeltaV?.EngineInfo;
+            if (engines == null) return 0;
+            Vector3 thrust = Vector3.zero;
+            foreach (var info in engines)
+            {
+                if (info.Engine == null || info.PartInfo?.PartRef == null) continue;
+                // A destroyed engine can stay listed for a frame, and then its getters throw.
+                try
+                {
+                    if (info.Engine.IsOperational)
+                        thrust += (Vector3)info.Engine.ThrustDirRelativePartWorldSpace * info.Engine.MaxThrustOutputVac();
+                }
+                catch (System.NullReferenceException) { }
+            }
+            return thrust.magnitude / vessel.totalMass;
+        }
+
+        // Slows any warp (also one set by hand) so that something due in `wait` seconds is not jumped over:
+        // 1x from `margin` seconds before it.
+        public static void SlowWarp(double wait, double margin)
+        {
+            var warp = Game?.ViewController?.TimeWarp;
+            if (warp == null || warp.CurrentRateIndex <= 0) return;
+            double allowed = wait <= margin ? 1 : System.Math.Max(1, (wait - margin) / 3);
+            int index = warp.CurrentRateIndex;
+            while (index > 0 && warp.GetRate(index) > allowed) index--;
+            if (index < warp.CurrentRateIndex) warp.SetRateIndex(index, wait <= margin);
+        }
+
         public static void StopWarp() => Game?.ViewController?.TimeWarp.StopTimeWarp(true);
 
         public static void WarpTo(double ut) =>

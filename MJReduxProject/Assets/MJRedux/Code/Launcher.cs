@@ -31,6 +31,7 @@ namespace MJRedux
             TargetPlannerWindow.SetOpen(false);
             ManeuverManagerWindow.SetOpen(false);
             AscentWindow.SetOpen(false);
+            LandingWindow.SetOpen(false);
             SetOpen(false);
         }
 
@@ -45,6 +46,7 @@ namespace MJRedux
 
             body.Add(GameUi.ActionButton("Orbital Info", () => OrbitalInfoWindow.SetOpen(!OrbitalInfoWindow.IsOpen)));
             body.Add(GameUi.ActionButton("Ascent", () => AscentWindow.SetOpen(!AscentWindow.IsOpen)));
+            body.Add(GameUi.ActionButton("Landing", () => LandingWindow.SetOpen(!LandingWindow.IsOpen)));
             body.Add(GameUi.ActionButton("Maneuver Planner", () => ManeuverPlannerWindow.SetOpen(!ManeuverPlannerWindow.IsOpen)));
 
             body.Add(GameUi.ActionButton("Target Planner", () => TargetPlannerWindow.SetOpen(!TargetPlannerWindow.IsOpen)));

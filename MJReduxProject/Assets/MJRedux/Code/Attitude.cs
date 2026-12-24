@@ -30,6 +30,16 @@ namespace MJRedux
             return NoseError(wanted);
         }
 
+        // The same for a direction given in the orbit's Zup frame (Z is the pole).
+        public static double PointZup(VesselComponent vessel, Vector3d direction)
+        {
+            Vector3d up = vessel.Orbit.GetRelativePositionAtUTZup(VesselControl.UT).normalized;
+            Vector3d east = Vector3d.Cross(new Vector3d(0, 0, 1), up).normalized;
+            Vector3d north = Vector3d.Cross(up, east);
+            Vector3d d = direction.normalized;
+            return PointAt(vessel, Vector3d.Dot(d, east), Vector3d.Dot(d, north), Vector3d.Dot(d, up));
+        }
+
         private static double NoseError(Vector wanted)
         {
             var view = VesselControl.Game?.ViewController;

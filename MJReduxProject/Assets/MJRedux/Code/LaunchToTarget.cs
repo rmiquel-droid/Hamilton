@@ -67,6 +67,7 @@ namespace MJRedux
             var target = TargetPlannerWindow.TargetOrbit(_vessel);
             if (target == null) { Status = "Select a target first"; yield break; }
             bool moon = _vessel.TargetObject.IsCelestialBody;
+            string moonName = moon ? _vessel.TargetObject.CelestialBody.bodyName : null;
             var body = _vessel.mainBody;
 
             double start = VesselControl.UT;
@@ -160,10 +161,24 @@ namespace MJRedux
                         if (NodeTools.Nodes(_vessel).Count > 0) yield break;
                     }
                 }
-                // ArrivalWatch circularizes once the ship is there.
-                if (_autoWarp() && _vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
-                    VesselControl.WarpTo(_vessel.Orbit.EndUT + 60);
-                Log("done: on the way to the moon");
+                // ----- arrival: wait for the moon's sphere of influence, then circularize -----
+
+                if (_vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
+                {
+                    wait = Wait(_vessel.Orbit.EndUT + 60, "Arriving in ");
+                    while (wait.MoveNext()) yield return null;
+                }
+                if (_vessel.mainBody.bodyName != moonName) { Log("the ship did not reach the moon"); Status = "The moon was not reached"; yield break; }
+                ArrivalWatch.Cancel();
+                VesselControl.StopWarp();
+                string problem = OrbitMath.CircularizeAtPeriapsis(_vessel.Orbit, VesselControl.UT, out var circle);
+                if (problem != null) { Status = problem; yield break; }
+                _sub = new PlanController(_vessel, circle);
+                while (Step()) yield return null;
+                if (NodeTools.Nodes(_vessel).Count == 0) yield break;
+                _sub = new NodeExecutor(1, _autoWarp);
+                while (Step()) yield return null;
+                if (NodeTools.Nodes(_vessel).Count == 0) Log("done: orbiting the moon");
                 yield break;
             }
 
@@ -183,6 +198,7 @@ namespace MJRedux
                 if (wanted && !_warping) VesselControl.WarpTo(until - 10);
                 else if (!wanted && _warping && !_autoWarp()) VesselControl.StopWarp();
                 _warping = wanted;
+                if (!wanted) VesselControl.SlowWarp(until - VesselControl.UT, 10); // a warp set by hand
                 Status = label + Fmt.Time(until - VesselControl.UT);
                 yield return null;
             }

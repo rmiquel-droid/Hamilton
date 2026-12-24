@@ -113,6 +113,8 @@ namespace MJRedux
                         VesselControl.StopWarp();
                         _warpRequested = false;
                     }
+                    // A warp set by hand is slowed too; the game's own warp-to slows itself down.
+                    if (!_warpRequested || wait <= lead) VesselControl.SlowWarp(wait, lead);
                     Status = _aligned || error < 0
                         ? $"Ignition in {Fmt.Time(wait)}"
                         : $"Aligning: {error:N0}° off, ignition in {Fmt.Time(wait)}";
