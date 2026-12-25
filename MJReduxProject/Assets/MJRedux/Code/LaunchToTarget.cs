@@ -21,7 +21,6 @@ namespace MJRedux
         private VesselComponent _vessel;
         private IEnumerator _routine;
         private Controller _sub;
-        private bool _warping;
 
         public LaunchToTarget(AscentSettings settings, Func<bool> autoWarp)
         {
@@ -92,7 +91,7 @@ namespace MJRedux
                 launch = crossing - LaunchLead;
             Log($"window: target inclination {inclination:N2}°, site latitude {siteLatitude:N2}°, launch in {launch - start:N0} s");
 
-            var wait = Wait(launch, "Launch window in ");
+            var wait = Wait(launch, "Launch window in ", _autoWarp);
             while (wait.MoveNext()) yield return null;
 
             // Shows whether the site was turned the right way: should be close to zero.
@@ -150,7 +149,7 @@ namespace MJRedux
                 // A second correction half way: a tiny error right after the burn grows to kilometres on a long trip.
                 if (_vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
                 {
-                    wait = Wait(VesselControl.UT + (_vessel.Orbit.EndUT - VesselControl.UT) / 2, "Mid-course correction in ");
+                    wait = Wait(VesselControl.UT + (_vessel.Orbit.EndUT - VesselControl.UT) / 2, "Mid-course correction in ", _autoWarp);
                     while (wait.MoveNext()) yield return null;
                     _sub = new HohmannPlanner(_vessel, MoonPeriapsis, 200, false, false, true);
                     while (Step()) yield return null;
@@ -165,7 +164,7 @@ namespace MJRedux
 
                 if (_vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
                 {
-                    wait = Wait(_vessel.Orbit.EndUT + 60, "Arriving in ");
+                    wait = Wait(_vessel.Orbit.EndUT + 60, "Arriving in ", _autoWarp);
                     while (wait.MoveNext()) yield return null;
                 }
                 if (_vessel.mainBody.bodyName != moonName) { Log("the ship did not reach the moon"); Status = "The moon was not reached"; yield break; }
@@ -186,23 +185,6 @@ namespace MJRedux
 
             _sub = new Rendezvous(_autoWarp);
             while (Step()) yield return null;
-        }
-
-        // Waits for a time, warping there when auto-warp is on.
-        private IEnumerator Wait(double until, string label)
-        {
-            _warping = false;
-            while (VesselControl.UT < until)
-            {
-                bool wanted = _autoWarp() && until - VesselControl.UT > 15;
-                if (wanted && !_warping) VesselControl.WarpTo(until - 10);
-                else if (!wanted && _warping && !_autoWarp()) VesselControl.StopWarp();
-                _warping = wanted;
-                if (!wanted) VesselControl.SlowWarp(until - VesselControl.UT, 10); // a warp set by hand
-                Status = label + Fmt.Time(until - VesselControl.UT);
-                yield return null;
-            }
-            VesselControl.StopWarp();
         }
 
         // Runs the current sub-controller for one frame. False once it has finished.

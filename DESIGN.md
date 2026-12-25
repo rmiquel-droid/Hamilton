@@ -45,6 +45,15 @@ Read this section first. The "Game API from the reference code" and "Phase 2 pla
 
 ### Next session: start here (handoff of 2026-12-24)
 
+**Phase 6, planetary transfers: written 2026-12-24, compiles, offline math tests pass. The user reports it worked well in game (2026-12-25).**
+
+Planet to planet and moon back to its planet, in the Target Planner ("Planetary transfer": Plan transfer, Execute transfer). `TransferMath.cs` (propagation, Lambert, window search, ejection, aim point; tests in `..\Tools\mjredux-check\transfertest`, copy the file there before running), `TransferPilot.cs` (departure, corrections, trim, circularize; Execute again resumes, the target planet selected). Windows within 10Â° of a half-turn transfer are skipped (the plane is unstable there). An inclined parking orbit costs a lot: leave from a near-equatorial one.
+
+Unverified: conic patch limit and `CelestialTilt` in game (logged at start; identity assumed), aiming on the prediction at interplanetary distance, warp over months, resume after reload.
+
+Left out: gravity assists, split burns, auto-staging, moon to another planet, choosing a date.
+
+
 **Phase 4b, landing on bodies with an atmosphere: written 2026-12-24. The user reports tests good (2026-12-24); the logs show one Kerbin landing without a target (2.0 m/s) and no targeted one. Duna test waits until planetary transfers exist (not planned yet).**
 
 Decisions by the user: parachutes slow the craft, the engine assists if it is still too fast; a landing target is wanted from the first version; the mod never stages on its own (it only arms parachutes).

@@ -9,12 +9,13 @@ namespace MJRedux
     // Everything that needs a target: transfer, matching planes, matching velocity.
     public static class TargetPlannerWindow
     {
-        private static readonly string[] OpNames = { "Hohmann transfer", "Match planes", "Match velocity", "Course correction", "Rendezvous" };
+        private static readonly string[] OpNames = { "Hohmann transfer", "Match planes", "Match velocity", "Course correction", "Rendezvous", "Planetary transfer" };
         private static readonly string[] NodeChoices = { "Earliest", "Ascending node", "Descending node" };
 
         private static GameObject _window;
         private static DropdownField _op, _where;
         private static VisualElement _hohmann, _moonRow, _vesselRow;
+        private static Button _execute;
         private static TextField _moonAlt, _approach;
         private static Toggle _retrograde, _circularize;
         private static Label _targetName;
@@ -45,7 +46,7 @@ namespace MJRedux
             body.Add(_targetName);
 
             _op = new DropdownField("Operation", new System.Collections.Generic.List<string>(OpNames), 0);
-            _op.RegisterValueChangedCallback(_ => UpdateOptions());
+            _op.RegisterValueChangedCallback(_ => { if (_op.index == 5) TransferDefaults(); UpdateOptions(); });
             body.Add(_op);
 
             _where = new DropdownField("Burn at", new System.Collections.Generic.List<string>(NodeChoices), 0);
@@ -60,6 +61,8 @@ namespace MJRedux
             _hohmann.Add(_vesselRow);
             _hohmann.Add(_retrograde);
             _hohmann.Add(_circularize);
+            _execute = GameUi.ActionButton("Execute transfer", () => PlanTransfer(true));
+            _hohmann.Add(GameUi.ButtonRow(_execute));
             body.Add(_hohmann);
 
             _panel = new NodePanel(body, CreateNode);
@@ -75,6 +78,7 @@ namespace MJRedux
             var target = VesselControl.Vessel()?.TargetObject;
             _targetName.text = target == null ? "No target selected. Pick one on the map." : "Target: " + target.DisplayName;
             UpdateOptions();
+            _execute.SetEnabled(VesselControl.Vessel() != null && Runner.Active == null);
             _panel.Refresh();
         }
 
@@ -82,14 +86,45 @@ namespace MJRedux
         private static void UpdateOptions()
         {
             _where.style.display = _op.index == 1 ? DisplayStyle.Flex : DisplayStyle.None;
-            bool correct = _op.index == 3;
-            _panel.CreateText = _op.index == 4 ? "Rendezvous" : "Create node";
-            _hohmann.style.display = _op.index == 0 || correct ? DisplayStyle.Flex : DisplayStyle.None;
+            bool correct = _op.index == 3, transfer = _op.index == 5;
+            _panel.CreateText = _op.index == 4 ? "Rendezvous" : transfer ? "Plan transfer" : "Create node";
+            _hohmann.style.display = _op.index == 0 || correct || transfer ? DisplayStyle.Flex : DisplayStyle.None;
+            _execute.parent.style.display = transfer ? DisplayStyle.Flex : DisplayStyle.None;
             _circularize.style.display = correct ? DisplayStyle.None : DisplayStyle.Flex;
             bool moon = VesselControl.Vessel()?.TargetObject?.IsCelestialBody ?? false;
             _moonRow.style.display = moon ? DisplayStyle.Flex : DisplayStyle.None;
             _vesselRow.style.display = moon ? DisplayStyle.None : DisplayStyle.Flex;
             _retrograde.style.display = moon ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!transfer) return;
+
+            // The destination is always a body; the return from a moon needs no target and is always prograde.
+            var vessel = VesselControl.Vessel();
+            bool fromMoon = vessel != null && TransferPilot.AtMoon(vessel.mainBody);
+            _moonRow.style.display = DisplayStyle.Flex;
+            _vesselRow.style.display = DisplayStyle.None;
+            _retrograde.style.display = fromMoon ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        // A periapsis just above the destination's air, and circularize on.
+        private static void TransferDefaults()
+        {
+            var vessel = VesselControl.Vessel();
+            if (vessel == null || TransferPilot.Destination(vessel, out var destination) != null) return;
+            _moonAlt.value = destination.hasAtmosphere ? (destination.atmosphereDepth / 1000 + 10).ToString("F0") : "30";
+            _circularize.value = true;
+        }
+
+        private static void PlanTransfer(bool execute)
+        {
+            var vessel = VesselControl.Vessel();
+            if (vessel == null) { NodePanel.Say("No active vessel"); return; }
+            if (!ManeuverPlannerWindow.TryParse(_moonAlt.value, out double km)) { NodePanel.Say("Type a number first"); return; }
+            if (km < 0) { NodePanel.Say("The distance cannot be negative"); return; }
+            string error = TransferPilot.Destination(vessel, out var destination)
+                ?? TransferPilot.Check(vessel, destination, km * 1000, _circularize.value, execute);
+            if (error != null) { NodePanel.Say(error); return; }
+            Runner.Run(new TransferPilot(vessel, destination, km * 1000, _retrograde.value, _circularize.value, execute,
+                () => NodePanel.AutoWarp));
         }
 
         // The orbit of the selected target, or null.
@@ -107,6 +142,7 @@ namespace MJRedux
         {
             var vessel = VesselControl.Vessel();
             if (vessel == null) { NodePanel.Say("No active vessel"); return; }
+            if (_op.index == 5) { PlanTransfer(false); return; }
             var target = TargetOrbit(vessel);
             if (target == null) { NodePanel.Say("Select a target first"); return; }
 

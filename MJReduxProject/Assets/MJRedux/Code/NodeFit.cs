@@ -67,7 +67,7 @@ namespace MJRedux
         }
 
         // A node's time is when the burn starts, so start half a burn early.
-        private static void Centre(VesselComponent vessel, ManeuverNodeData node, double ut)
+        internal static void Centre(VesselComponent vessel, ManeuverNodeData node, double ut)
         {
             double start = ut - Math.Max(0, node.BurnDuration) / 2;
             double earliest = VesselControl.UT + 1;

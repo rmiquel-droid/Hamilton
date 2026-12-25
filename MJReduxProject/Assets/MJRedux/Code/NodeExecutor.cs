@@ -201,7 +201,8 @@ namespace MJRedux
             _throttle = (float)Math.Max(0.05, Math.Min(_maxThrottle, want));
             VesselControl.SetThrottle(_throttle);
 
-            bool noProgress = now - _burnStartUT > NoThrustAfter && _startRemaining - remaining < 0.05;
+            bool noProgress = now - _burnStartUT > NoThrustAfter
+                && (_startRemaining - remaining < 0.05 || now - _lastUT > NoThrustAfter); // never started, or stopped
             Status = noProgress
                 ? $"{remaining:N1} m/s left. No thrust: stage or start an engine"
                 : $"Burning: {remaining:N1} m/s left";

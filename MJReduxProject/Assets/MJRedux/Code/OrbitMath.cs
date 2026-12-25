@@ -66,8 +66,9 @@ namespace MJRedux
             if (orbit == null) return "No orbit";
 
             double from = startUT + MinLead;
-            double to = from + 200000;
-            if (orbit.EndUT > from) to = Math.Min(to, orbit.EndUT);
+            // A closed orbit has one periapsis per period; an open path is searched to where it ends.
+            double to = orbit.eccentricity < 1 ? from + orbit.period
+                : orbit.EndUT > from ? Math.Min(orbit.EndUT, from + 2e7) : from + 200000;
             HohmannPlanner.Minimum(from, to, 2000, t => orbit.GetRelativePositionAtUTZup(t).magnitude, out double ut);
             if (ut < from + 1) return "The periapsis has already passed";
 
