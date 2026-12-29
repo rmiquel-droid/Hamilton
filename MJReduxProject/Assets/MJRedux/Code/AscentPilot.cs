@@ -27,6 +27,7 @@ namespace MJRedux
         private VesselComponent _vessel;
         private Controller _sub;                  // node creation or node execution
         private double _heading;
+        private double _turnStart, _turnEnd, _turnShape; // km, km, exponent
         private readonly Vector3d? _plane;        // normal of the orbit plane to ascend into, instead of the inclination
         public bool Succeeded { get; private set; }
         private double _launchUT;
@@ -108,18 +109,23 @@ namespace MJRedux
                     _heading = Heading(vessel);
                     SteerIntoPlane(vessel);
                     _launchUT = now;
+                    // The default turn is made for Kerbin's air. Without air, lean over right after lift-off,
+                    // or the climb is nearly vertical. Values the player changed are kept.
+                    (_turnStart, _turnEnd, _turnShape) = !body.hasAtmosphere && _set.TurnStartKm == 2 && _set.TurnEndKm == 51 && _set.TurnShape == 0.75
+                        ? (altitude / 1000 + 0.1, altitude / 1000 + 5, 0.5)
+                        : (_set.TurnStartKm, _set.TurnEndKm, _set.TurnShape);
                     VesselControl.SetSas(vessel, AutopilotMode.StabilityAssist);
                     VesselControl.SetThrottle(1);
                     _staging.Ignite(vessel, now);
-                    Log($"launch: target {_set.TargetKm:N0} km, inclination {_set.Inclination:N1}°, heading {_heading:N1}°, turn {_set.TurnStartKm}-{_set.TurnEndKm} km shape {_set.TurnShape}");
+                    Log($"launch: target {_set.TargetKm:N0} km, inclination {_set.Inclination:N1}°, heading {_heading:N1}°, turn {_turnStart:N1}-{_turnEnd:N1} km shape {_turnShape}");
                     _mode = Mode.Climb;
                     return;
 
                 case Mode.Climb:
                     _staging.Update(vessel, now);
                     SteerIntoPlane(vessel);
-                    double turn = Math.Max(0, Math.Min(1, (altitude / 1000 - _set.TurnStartKm) / (_set.TurnEndKm - _set.TurnStartKm)));
-                    double elevation = 90 - 90 * Math.Pow(turn, _set.TurnShape);
+                    double turn = Math.Max(0, Math.Min(1, (altitude / 1000 - _turnStart) / (_turnEnd - _turnStart)));
+                    double elevation = 90 - 90 * Math.Pow(turn, _turnShape);
                     Point(vessel, elevation);
                     if (apoapsis >= target)
                     {

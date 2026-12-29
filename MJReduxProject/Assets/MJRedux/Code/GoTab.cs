@@ -61,7 +61,7 @@ namespace MJRedux
         private Button _fly;
         private string _destination;             // what the periapsis default was set for
 
-        private readonly Button _meet;
+        private readonly Button _meet, _dock;
 
         public GoTab(VisualElement page)
         {
@@ -74,7 +74,8 @@ namespace MJRedux
             BuildLand(_land.Body);
             BuildTransfer(_transfer.Body);
             _meet = GameUi.ActionButton("Rendezvous", Meet);
-            _rendezvous.Body.Add(GameUi.ButtonRow(_meet));
+            _dock = GameUi.ActionButton("Dock", Dock);
+            _rendezvous.Body.Add(GameUi.ButtonRow(_meet, _dock));
         }
 
         private Card AddCard(VisualElement page)
@@ -381,6 +382,12 @@ namespace MJRedux
             var vessel = VesselControl.Vessel();
             if (vessel?.TargetObject == null || Runner.Active != null) return;
             MainWindow.Fly("rendezvous with " + vessel.TargetObject.DisplayName, new Rendezvous(() => Runner.AutoWarp));
+        }
+
+        private void Dock()
+        {
+            if (VesselControl.Vessel()?.TargetObject == null || Runner.Active != null) return;
+            MainWindow.Fly("docking", new DockingPilot());
         }
     }
 }

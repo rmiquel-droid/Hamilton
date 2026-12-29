@@ -40,6 +40,17 @@ namespace MJRedux
             return PointAt(vessel, Vector3d.Dot(d, east), Vector3d.Dot(d, north), Vector3d.Dot(d, up));
         }
 
+        // The same for a direction already in one of the game's frames.
+        public static double PointVector(VesselComponent vessel, Vector wanted)
+        {
+            var autopilot = vessel.Autopilot;
+            if (autopilot == null) return -1;
+            if (!autopilot.Enabled) autopilot.Enabled = true;
+            autopilot.SAS.lockedMode = false;
+            autopilot.SAS.SetTargetOrientation(wanted, false);
+            return NoseError(wanted);
+        }
+
         private static double NoseError(Vector wanted)
         {
             var view = VesselControl.Game?.ViewController;

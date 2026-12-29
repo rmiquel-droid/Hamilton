@@ -419,7 +419,8 @@ namespace MJRedux
 
             Vector3d? target = _aimed ? Ground.Point(body, _latitude, _longitude) : (Vector3d?)null;
 
-            if (!_braking && full > g * 1.1 && falling > SafeFall && altitude < falling * falling / (full - g) + 50)
+            // Only near the ground: higher up the air still does the braking, and a weak engine would spend its fuel.
+            if (!_braking && full > g * 1.1 && falling > SafeFall && altitude < Math.Min(SlowBelow, falling * falling / (full - g) + 50))
             {
                 Log($"engine braking from {altitude:N0} m, falling {falling:N0} m/s, chutes {(open ? "open" : "closed")}");
                 _braking = true;

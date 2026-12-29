@@ -45,6 +45,14 @@ Read this section first. The "Game API from the reference code" and "Phase 2 pla
 
 ### Next session: start here (handoff of 2026-12-24)
 
+**Hands-off test sweep, 2026-12-29 (`..\Tools\autotest\sweep-*.sh`, editor, `Lander R46-S`).** Passed: launch to Mun, targeted Mun landing (1 m), Mun ascent, return to Kerbin, transfer to a vessel + rendezvous (146 m), transfer to Mun, Plan tab (add, edit, delete, execute, clear). Open:
+- **Atmosphere landing crashed (no target):** `AtmoLandingPilot.Entry` started engine braking at 73 km (thrust barely above 1.1 g makes `falling^2 / (full - g)` huge), spent the fuel stopping drift, then hit the ground.
+- **Airless ascent uses Kerbin turn defaults (2-51 km):** nearly vertical on the Mun, 524 m/s circularization, 7.9 degrees inclination for 0 asked.
+- Not tested: targeted Kerbin landing (Settings > Precise Reentry is off in the editor).
+
+**Docking (phase 5), 2026-12-29.** `DockingPilot.cs`, Go > Rendezvous > Dock, within 500 m. Turns RCS on and off itself, controls from its own port, goes around the target ship if needed. Docked once hands-off (two Apollo craft, save `mjredux_dock.json` in `ReduxNov2026`). Translation input must be written in `VesselBehavior.OnAutopilotUpdate` (the game clears it each frame). Untested: a targeted port, a side-mounted port, a ship without reaction wheels.
+
+
 **New UI and Go > Transfer to a moon or vessel: written 2026-12-25, compiles, not yet run in game. Next: the user's tests.** `TargetTransfer.cs` was extracted from `LaunchToTarget` (which now uses it), so retest launch to target. A `Controller` can list `Stages` for the shrunk window. Older notes below name windows that are gone (Target Planner, Maneuver Manager and so on).
 
 First Duna flight (2026-12-25): the SOI switch came minutes after the predicted `EndUT`, so the pilot gave up. Fixed, untested: `Controller.Arrive` keeps waiting, corrections are skipped near or past the entry, and Go offers "Finish arrival at X" on a flyby path.
