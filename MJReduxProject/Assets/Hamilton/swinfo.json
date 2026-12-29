@@ -1,0 +1,27 @@
+{
+  "spec": "2.0",
+  "mod_id": "Hamilton",
+  "name": "Hamilton",
+  "author": "Tazalvater",
+  "description": "Autopilot for launch, landing, maneuvers, transfers, rendezvous and docking.",
+  "source": "",
+  "version": "0.1.0",
+  "version_check": "",
+  "addressable_script_label": "Hamilton_patches",
+  "addressable_prefab_patch_label": "Hamilton_prefab_patches",
+  "ksp2_version": {
+    "min": "*",
+    "max": "*"
+  },
+  "dependencies": [
+    {
+      "id": "SpaceWarp2",
+      "version": {
+        "min": "2.0.0",
+        "max": "*"
+      }
+    }
+  ],
+  "conflicts": [],
+  "main_assembly": "Hamilton.dll"
+}

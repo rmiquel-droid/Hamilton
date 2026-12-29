@@ -1,4 +1,6 @@
-# MJRedux design (v0.1 plan)
+# Hamilton design (v0.1 plan)
+
+Renamed from MJRedux on 2026-12-29: older notes below use the old name. The Unity project folder is still `MJReduxProject`.
 
 A MechJeb 2 style autopilot for KSP2 Redux. First version: orbital info, maneuver planner with node executor, ascent, landing, docking.
 
