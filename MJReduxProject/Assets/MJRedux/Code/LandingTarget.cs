@@ -6,7 +6,7 @@ using System.Reflection;
 namespace MJRedux
 {
     // The spot to land on, picked with the game's own "click to place a waypoint", and shown as a waypoint on the map.
-    // PlayerWaypointManager is internal to the game, so it is reached by reflection (like the app bar in Launcher).
+    // PlayerWaypointManager is internal to the game, so it is reached by reflection (like the app bar in MainWindow).
     // If a game update changes it, the latitude and longitude can still be typed.
     internal static class LandingTarget
     {
@@ -27,12 +27,12 @@ namespace MJRedux
             try
             {
                 var manager = Manager(out var type);
-                if (manager == null) { NodePanel.Say("The map picker is not available: type the latitude and longitude"); return; }
+                if (manager == null) { Runner.Message = "The map picker is not available: type the latitude and longitude"; return; }
                 Listen(manager, type, false);
                 Listen(manager, type, true);
                 Picking = true;
                 type.GetMethod("BeginPlacement", All).Invoke(manager, null);
-                NodePanel.Say("Click the landing spot (right click cancels)");
+                Runner.Message = "Click the landing spot (right click cancels)";
             }
             catch (Exception e) { Broken(e); }
         }
@@ -99,13 +99,13 @@ namespace MJRedux
             if (!Picking) return;
             Picking = false;
             Set(body, latitude, longitude);
-            NodePanel.Say($"Target on {body} picked");
+            Runner.Message = $"Target on {body} picked";
         }
 
         private static void OnFailed(string reason)
         {
             MJReduxPlugin.Log.LogInfo("MJRedux target pick failed: " + reason);
-            NodePanel.Say("Nothing to land on there: click the ground of a body");
+            Runner.Message = "Nothing to land on there: click the ground of a body";
         }
 
         private static void RemoveMarkers(object manager, Type type)
@@ -139,7 +139,7 @@ namespace MJRedux
         {
             Picking = false;
             MJReduxPlugin.Log.LogWarning("MJRedux waypoint access failed: " + e);
-            NodePanel.Say("The map picker failed: type the latitude and longitude");
+            Runner.Message = "The map picker failed: type the latitude and longitude";
         }
     }
 }

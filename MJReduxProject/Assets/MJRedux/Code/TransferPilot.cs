@@ -42,6 +42,8 @@ namespace MJRedux
             _autoWarp = autoWarp;
         }
 
+        public override string[] Stages => new[] { "Depart", "Cruise", "Arrive" };
+
         public static bool AtMoon(CelestialBodyComponent body) => !body.IsStar && !body.referenceBody.IsStar;
 
         // Where the vessel would go with this target, or why it cannot.
@@ -122,6 +124,8 @@ namespace MJRedux
 
             // ----- out of the sphere of influence, past any moon on the way -----
 
+            StageIndex = 1;
+
             var parent = AtMoon(body) ? _destination : _destination.referenceBody;
             while (Here != goal && Here != parent.bodyName)
             {
@@ -132,7 +136,8 @@ namespace MJRedux
                     Log(Status);
                     yield break;
                 }
-                var wait = Wait(_vessel.Orbit.EndUT + 60, $"Leaving {Here} in ", _autoWarp);
+                // The game can switch later than predicted; a time already past must still wait a frame.
+                var wait = Wait(Math.Max(_vessel.Orbit.EndUT, VesselControl.UT) + 60, $"Leaving {Here} in ", _autoWarp);
                 while (wait.MoveNext()) yield return null;
             }
 
@@ -140,7 +145,8 @@ namespace MJRedux
 
             if (Here != goal)
             {
-                for (int i = 0; i < 2; i++)
+                // No correction once inside, or when its burn would fall past the entry.
+                for (int i = 0; i < 2 && Here != goal && !EntryWithin(900); i++)
                 {
                     var correct = Correct();
                     while (correct.MoveNext()) yield return null;
@@ -151,18 +157,23 @@ namespace MJRedux
                     while (half.MoveNext()) yield return null;
                 }
 
-                if (_vessel.Orbit.PatchEndTransition != PatchTransitionType.Encounter)
+                if (Here != goal)
                 {
-                    Status = $"No encounter with {goal}: {Status}";
-                    Log(Status);
-                    yield break;
+                    if (_vessel.Orbit.PatchEndTransition != PatchTransitionType.Encounter)
+                    {
+                        Status = $"No encounter with {goal}: {Status}";
+                        Log(Status);
+                        yield break;
+                    }
+                    var arrive = Arrive(goal, _vessel.Orbit.EndUT, $"Arriving at {goal} in ", _autoWarp);
+                    while (arrive.MoveNext()) yield return null;
+                    if (Here != goal) { Status = $"{goal} was not reached"; Log(Status); yield break; }
                 }
-                var arrive = Wait(_vessel.Orbit.EndUT + 60, $"Arriving at {goal} in ", _autoWarp);
-                while (arrive.MoveNext()) yield return null;
-                if (Here != goal) { Status = $"{goal} was not reached"; Log(Status); yield break; }
             }
 
             // ----- arrival -----
+
+            StageIndex = 2;
 
             var trim = Trim();
             while (trim.MoveNext()) yield return null;
@@ -171,16 +182,27 @@ namespace MJRedux
             string summary = $"At {goal}: periapsis {(_vessel.Orbit.Periapsis - _destination.radius) / 1000:N1} km";
             if (!_circularize) { Status = summary; Log(Status); yield break; }
 
+            // Planned close to the periapsis: a node made hours ahead has come out minutes early.
+            if (_vessel.Orbit.TimeToPe > 900)
+            {
+                var near = Wait(VesselControl.UT + _vessel.Orbit.TimeToPe - 900, "Periapsis in ", _autoWarp);
+                while (near.MoveNext()) yield return null;
+            }
             VesselControl.StopWarp();
             string problem = OrbitMath.CircularizeAtPeriapsis(_vessel.Orbit, VesselControl.UT, out var circle);
             if (problem != null) { Status = summary + ". " + problem; Log(Status); yield break; }
-            _sub = new PlanController(_vessel, circle);
+            var planner = new PlanController(_vessel, circle);
+            _sub = planner;
             while (Step()) yield return null;
             if (NodeTools.Nodes(_vessel).Count == 0) yield break;
+            if (!planner.Exact) { Status += ". Not flown: check the node in Plan"; Log(Status); yield break; }
             var capture = Fly();
             while (capture.MoveNext()) yield return null;
             if (NodeTools.Nodes(_vessel).Count == 0) { Status = $"Done: orbiting {goal}"; Log(Status); }
         }
+
+        private bool EntryWithin(double seconds) =>
+            _vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter && _vessel.Orbit.EndUT - VesselControl.UT < seconds;
 
         // ----- the departure node -----
 
@@ -205,8 +227,8 @@ namespace MJRedux
             while (make.MoveNext()) yield return null;
             if (_node == null) yield break;
 
-            NodeFit.Centre(_vessel, _node, plan.UT);
-            for (int i = 0; i < FramesPerTry; i++) yield return null;
+            var settle = NodeFit.Settle(_vessel, _node, plan.UT);
+            while (settle.MoveNext()) yield return null;
             double burn = _node.BurnDuration;
             if (burn > period / 3)
             {

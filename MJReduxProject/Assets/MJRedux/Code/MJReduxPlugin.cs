@@ -14,11 +14,11 @@ namespace MJRedux
             Log = SWLogger;
             WindowMemory.Load(SWMetadata.Folder.FullName);
             Runner.Create();
-            Appbar.RegisterAppButton("MJRedux", Launcher.AppButtonId, AppIcon.Create(), Launcher.SetOpen);
+            Appbar.RegisterAppButton("MJRedux", MainWindow.AppButtonId, AppIcon.Create(), MainWindow.SetOpen);
             Log.LogInfo("MJRedux initialized");
         }
 
-        public override void OnCampaignUnloading() => Launcher.CloseAll();
+        public override void OnCampaignUnloading() => MainWindow.CloseAll();
 
         public override void OnPostInitialized() { }
     }

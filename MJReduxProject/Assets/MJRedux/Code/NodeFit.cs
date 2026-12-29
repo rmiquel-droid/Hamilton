@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using KSP.Sim.impl;
 using KSP.Sim.Maneuver;
+using UnityEngine;
 
 namespace MJRedux
 {
@@ -16,17 +17,19 @@ namespace MJRedux
         private const double Probe = 2;         // m/s used to measure what each axis does
 
         // result[0] receives a text describing how close the node got.
-        public static IEnumerator Run(VesselComponent vessel, ManeuverNodeData node, PlannedBurn plan, string[] result)
+        public static IEnumerator Run(VesselComponent vessel, ManeuverNodeData node, PlannedBurn plan, string[] result, bool retry = true)
         {
             double mu = plan.Body.gravParameter;
             var wanted = Elements(plan.R, plan.V, mu);
 
             for (int i = 0; i < FramesPerTry; i++) yield return null;
-            Centre(vessel, node, plan.UT);
-            for (int i = 0; i < FramesPerTry; i++) yield return null;
+            var settle = Settle(vessel, node, plan.UT);
+            while (settle.MoveNext()) yield return null;
+            LogCentre(node, plan);
             if (plan.NoFit) { result[0] = "burn " + node.BurnVector.magnitude.ToString("N1") + " m/s"; yield break; }
 
-            Vector3d burn = node.BurnVector;
+            Vector3d planned = node.BurnVector;
+            Vector3d burn = planned;
             var error = Residual(vessel, node, plan, wanted, mu);
             if (error == null) { result[0] = "could not read the predicted orbit"; yield break; }
             double damping = 1e-6;
@@ -60,14 +63,46 @@ namespace MJRedux
             NodeTools.Move(vessel, node, node.Time, burn);
             for (int i = 0; i < FramesPerTry; i++) yield return null;
 
+            if (retry && Largest(error) > 5 * Good)
+            {
+                NodeTools.Move(vessel, node, node.Time, planned);
+                for (int i = 0; i < FramesPerTry; i++) yield return null;
+                var again = Run(vessel, node, plan, result, false);
+                while (again.MoveNext()) yield return null;
+                yield break;
+            }
+
             double plane = Math.Sqrt(error[4] * error[4] + error[5] * error[5] + error[6] * error[6]) * 180 / Math.PI;
             bool pass = Largest(error) <= 5 * Good;
             result[0] = $"{(pass ? "" : "not exact: ")}{Describe(vessel, node, plan)}, plane error {plane:N2}°";
             MJReduxPlugin.Log.LogInfo($"MJRedux TEST fit {(pass ? "PASS" : "FAIL")}: {result[0]}, burn x{burn.x:N1} y{burn.y:N1} z{burn.z:N1}");
         }
 
+        private static void LogCentre(ManeuverNodeData node, PlannedBurn plan) => MJReduxPlugin.Log.LogInfo(
+            $"MJRedux TEST fit centre: node {node.Time - plan.UT:N1} s from the planned moment, burn {node.BurnDuration:N1} s, "
+            + $"planned in {plan.UT - VesselControl.UT:N0} s, {node.BurnVector.magnitude:N1} m/s");
+
+        // Centres a new node. Right after a throttled burn the game still works out burn times from that low thrust
+        // (up to 20 times too long, seen at Duna), so rest at zero throttle and have it work the time out again.
+        internal static IEnumerator Settle(VesselComponent vessel, ManeuverNodeData node, double ut)
+        {
+            for (int pass = 0; pass < 5; pass++)
+            {
+                VesselControl.SetThrottle(0);
+                float until = Time.realtimeSinceStartup + 0.5f;
+                while (Time.realtimeSinceStartup < until) yield return null;
+
+                double before = node.Time;
+                NodeTools.Move(vessel, node, node.Time, node.BurnVector); // no change, but the game recomputes the node
+                for (int i = 0; i < FramesPerTry; i++) yield return null;
+                Centre(vessel, node, ut);
+                for (int i = 0; i < FramesPerTry; i++) yield return null;
+                if (pass > 0 && Math.Abs(node.Time - before) < 0.5) yield break;
+            }
+        }
+
         // A node's time is when the burn starts, so start half a burn early.
-        internal static void Centre(VesselComponent vessel, ManeuverNodeData node, double ut)
+        private static void Centre(VesselComponent vessel, ManeuverNodeData node, double ut)
         {
             double start = ut - Math.Max(0, node.BurnDuration) / 2;
             double earliest = VesselControl.UT + 1;
@@ -169,6 +204,9 @@ namespace MJRedux
             _plan = plan;
         }
 
+        // False when the predicted orbit does not match the wanted one: such a node should not be flown unseen.
+        public bool Exact { get; private set; }
+
         public override void Update()
         {
             if (_routine == null) _routine = Run();
@@ -189,6 +227,7 @@ namespace MJRedux
             var fit = NodeFit.Run(_vessel, node, _plan, result);
             while (fit.MoveNext()) yield return null;
             Status = _plan.Text + ". " + result[0];
+            Exact = !result[0].StartsWith("not exact") && !result[0].StartsWith("could not");
         }
     }
 }

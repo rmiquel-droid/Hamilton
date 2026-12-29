@@ -35,7 +35,7 @@ namespace MJRedux
             if (_vessel != null && vessel.GlobalId != _vessel.GlobalId) { End("The active vessel changed"); return; }
             _vessel = vessel;
 
-            var target = TargetPlannerWindow.TargetOrbit(vessel);
+            var target = VesselControl.TargetOrbit(vessel);
             if (target == null || vessel.TargetObject.IsCelestialBody) { End("Select a vessel target first"); return; }
             if (target.referenceBody.bodyName != vessel.Orbit.referenceBody.bodyName) { End("The target orbits a different body"); return; }
 

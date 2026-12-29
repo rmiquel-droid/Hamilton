@@ -54,6 +54,8 @@ namespace MJRedux
         private double _finishDv = FinishDv;
         private readonly bool _warpToArrival;    // warp on to the moon afterwards, when the circularize node waits there
 
+        private readonly Staging _staging = new Staging();
+
         public NodeExecutor(int count, Func<bool> autoWarp, bool warpToArrival = true)
         {
             _warpToArrival = warpToArrival;
@@ -200,6 +202,15 @@ namespace MJRedux
             if (_accelFull > 0.01) want = remaining / _accelFull;
             _throttle = (float)Math.Max(0.05, Math.Min(_maxThrottle, want));
             VesselControl.SetThrottle(_throttle);
+
+            // A stage that runs dry is dropped here too; the new engine's acceleration has to be learnt again.
+            if (_staging.Update(vessel, now))
+            {
+                _accelFull = 0;
+                _lastRemaining = double.NaN;
+                _burnStartUT = _lastUT = now;
+                _startRemaining = remaining;
+            }
 
             bool noProgress = now - _burnStartUT > NoThrustAfter
                 && (_startRemaining - remaining < 0.05 || now - _lastUT > NoThrustAfter); // never started, or stopped

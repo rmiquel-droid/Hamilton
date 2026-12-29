@@ -15,6 +15,17 @@ namespace MJRedux
 
         public static double UT => Game.UniverseModel.UniverseTime;
 
+        // The orbit of the selected target, or null.
+        public static IKeplerPatch TargetOrbit(VesselComponent vessel)
+        {
+            var target = vessel?.TargetObject;
+            if (target == null) return null;
+            if (target.IsCelestialBody) return target.CelestialBody?.Orbit;
+            if (target.IsVessel) return target.Vessel?.Orbit;
+            if (target.IsPart) return target.Part?.PartOwner?.SimulationObject?.Vessel?.Orbit;
+            return null;
+        }
+
         // Must be called from Update, not FixedUpdate (K2-D2 note).
         public static void SetThrottle(float throttle)
         {

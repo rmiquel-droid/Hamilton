@@ -12,7 +12,6 @@ namespace MJRedux
     {
         private const double LaunchLead = 120;    // s before the plane passes overhead, about half an ascent
         private const double MinPhaseGap = 15000; // m between parking and target orbit, or the phase wait gets very long
-        private const double PlaneTolerance = 0.1; // degrees
         private const double MoonPeriapsis = 30000; // m
 
         private readonly AscentSettings _set;
@@ -28,10 +27,12 @@ namespace MJRedux
             _autoWarp = autoWarp;
         }
 
+        public override string[] Stages => new[] { "Window", "Ascent", "Planes", "Transfer", "Correct", "Arrive" };
+
         // Returns why this cannot start, or null.
         public static string Check(VesselComponent vessel, AscentSettings set)
         {
-            var target = TargetPlannerWindow.TargetOrbit(vessel);
+            var target = VesselControl.TargetOrbit(vessel);
             if (target == null) return "Select a target first";
             if (target.referenceBody.bodyName != vessel.mainBody.bodyName) return "The target orbits a different body";
             if (vessel.Situation != VesselSituations.PreLaunch && vessel.Situation != VesselSituations.Landed)
@@ -63,10 +64,8 @@ namespace MJRedux
 
         private IEnumerator Run()
         {
-            var target = TargetPlannerWindow.TargetOrbit(_vessel);
+            var target = VesselControl.TargetOrbit(_vessel);
             if (target == null) { Status = "Select a target first"; yield break; }
-            bool moon = _vessel.TargetObject.IsCelestialBody;
-            string moonName = moon ? _vessel.TargetObject.CelestialBody.bodyName : null;
             var body = _vessel.mainBody;
 
             double start = VesselControl.UT;
@@ -101,6 +100,7 @@ namespace MJRedux
 
             // ----- ascent -----
 
+            StageIndex = 1;
             var set = _set;
             set.Inclination = Math.Abs(_vessel.Latitude);
             var ascent = new AscentPilot(set, _autoWarp, normal);
@@ -108,83 +108,10 @@ namespace MJRedux
             while (Step()) yield return null;
             if (!ascent.Succeeded) yield break;
 
-            // ----- match planes -----
+            // ----- the rest, from the parking orbit -----
 
-            double planeError = Vector3d.Angle(Normal(_vessel.Orbit, VesselControl.UT), normal);
-            Log($"parking orbit, plane error {planeError:N2}°");
-            if (planeError > PlaneTolerance)
-            {
-                string error = OrbitMath.MatchPlanesEarliest(_vessel.Orbit, VesselControl.UT, target, out var plan);
-                if (error != null) { Status = error; yield break; }
-                _sub = new PlanController(_vessel, plan);
-                while (Step()) yield return null;
-                if (NodeTools.Nodes(_vessel).Count == 0) yield break;
-                _sub = new NodeExecutor(1, _autoWarp);
-                while (Step()) yield return null;
-                if (NodeTools.Nodes(_vessel).Count > 0) yield break; // the executor gave up
-            }
-
-            // ----- transfer -----
-
-            _sub = new HohmannPlanner(_vessel, MoonPeriapsis, 200, false, moon);
-            while (Step()) yield return null;
-            if (NodeTools.Nodes(_vessel).Count == 0) yield break;
-            if (moon && !ArrivalWatch.Pending) { Log("no encounter: " + Status); yield break; }
-            _sub = new NodeExecutor(1, _autoWarp, false);
-            while (Step()) yield return null;
-            if (NodeTools.Nodes(_vessel).Count > 0) yield break;
-
-            // ----- course correction -----
-
-            _sub = new HohmannPlanner(_vessel, MoonPeriapsis, 200, false, false, true);
-            while (Step()) yield return null;
-            if (NodeTools.Nodes(_vessel).Count > 0)
-            {
-                _sub = new NodeExecutor(1, _autoWarp, false);
-                while (Step()) yield return null;
-                if (NodeTools.Nodes(_vessel).Count > 0) yield break;
-            }
-            if (moon)
-            {
-                // A second correction half way: a tiny error right after the burn grows to kilometres on a long trip.
-                if (_vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
-                {
-                    wait = Wait(VesselControl.UT + (_vessel.Orbit.EndUT - VesselControl.UT) / 2, "Mid-course correction in ", _autoWarp);
-                    while (wait.MoveNext()) yield return null;
-                    _sub = new HohmannPlanner(_vessel, MoonPeriapsis, 200, false, false, true);
-                    while (Step()) yield return null;
-                    if (NodeTools.Nodes(_vessel).Count > 0)
-                    {
-                        _sub = new NodeExecutor(1, _autoWarp, false);
-                        while (Step()) yield return null;
-                        if (NodeTools.Nodes(_vessel).Count > 0) yield break;
-                    }
-                }
-                // ----- arrival: wait for the moon's sphere of influence, then circularize -----
-
-                if (_vessel.Orbit.PatchEndTransition == PatchTransitionType.Encounter)
-                {
-                    wait = Wait(_vessel.Orbit.EndUT + 60, "Arriving in ", _autoWarp);
-                    while (wait.MoveNext()) yield return null;
-                }
-                if (_vessel.mainBody.bodyName != moonName) { Log("the ship did not reach the moon"); Status = "The moon was not reached"; yield break; }
-                ArrivalWatch.Cancel();
-                VesselControl.StopWarp();
-                string problem = OrbitMath.CircularizeAtPeriapsis(_vessel.Orbit, VesselControl.UT, out var circle);
-                if (problem != null) { Status = problem; yield break; }
-                _sub = new PlanController(_vessel, circle);
-                while (Step()) yield return null;
-                if (NodeTools.Nodes(_vessel).Count == 0) yield break;
-                _sub = new NodeExecutor(1, _autoWarp);
-                while (Step()) yield return null;
-                if (NodeTools.Nodes(_vessel).Count == 0) Log("done: orbiting the moon");
-                yield break;
-            }
-
-            // ----- rendezvous -----
-
-            _sub = new Rendezvous(_autoWarp);
-            while (Step()) yield return null;
+            _sub = new TargetTransfer(_vessel, MoonPeriapsis, 200, false, true, true, _autoWarp);
+            while (Step()) { StageIndex = 2 + _sub.StageIndex; yield return null; }
         }
 
         // Runs the current sub-controller for one frame. False once it has finished.
@@ -195,7 +122,7 @@ namespace MJRedux
             return !_sub.Finished;
         }
 
-        private static Vector3d Normal(IKeplerPatch orbit, double ut) =>
+        internal static Vector3d Normal(IKeplerPatch orbit, double ut) =>
             Vector3d.Cross(orbit.GetRelativePositionAtUTZup(ut), orbit.GetOrbitalVelocityAtUTZup(ut)).normalized;
 
         // A point on the ground after the planet has turned by an angle (radians) about its pole, Z.

@@ -63,6 +63,15 @@ namespace MJRedux
             return row;
         }
 
+        // Accepts a decimal comma as well as a point.
+        public static bool TryParse(string text, out double value) =>
+            double.TryParse(text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out value);
+
+        // Marks the chosen tab by its background: a changed text colour gets overridden by the game's style.
+        public static void Highlight(Button button, bool on) =>
+            button.style.backgroundColor = on ? new StyleColor(new Color32(0x3a, 0x55, 0x88, 255)) : new StyleColor(StyleKeyword.Null);
+
         // A row of equal-width buttons.
         public static VisualElement ButtonRow(params Button[] buttons)
         {

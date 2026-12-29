@@ -6,7 +6,7 @@ Facts marked (ref) were read in the reference mods' source code (`Reference/K2D2
 
 ## Decisions taken
 
-- UI: a compact launcher (app bar button, one row per module) that opens a small separate window per module, like MechJeb 2. Several windows may be open at once.
+- UI (changed 2026-12-25): one window, tabs **Go** (the ship flies), **Plan** (only nodes change), **Info** (read only, can pop out). One card open at a time; bottom bar with status, auto-warp, Abort; the window shrinks to progress while an autopilot runs. Keep the Go/Plan split strict.
 - Build order: 1 Orbital info, 2 Maneuver planner and node executor, 3 Ascent, 4 Landing, 5 Docking. Each phase is tested in the editor before the next starts.
 - License: GPL-3 (decided 2026-12-12), so the MechJeb 2 math port from FlightPlanRedux can be reused. Full text in `LICENSE`.
 
@@ -23,7 +23,7 @@ Core/
 Modules/
   OrbitalInfo, ManeuverPlanner, Ascent, Landing, Docking   each = settings + window + optional controller
 UI/
-  Launcher, small module windows (UitkForKsp2, oab-* styles)
+  MainWindow, GoTab, PlanTab, InfoPanel (UitkForKsp2, oab-* styles)
 ```
 
 Only one controller may drive the vessel at a time. Starting a module stops the running one, and the player pressing a control key or toggling SAS stops all of them.
@@ -44,6 +44,13 @@ Only one controller may drive the vessel at a time. Starting a module stops the 
 Read this section first. The "Game API from the reference code" and "Phase 2 plan" sections below are the original plan and are partly outdated.
 
 ### Next session: start here (handoff of 2026-12-24)
+
+**New UI and Go > Transfer to a moon or vessel: written 2026-12-25, compiles, not yet run in game. Next: the user's tests.** `TargetTransfer.cs` was extracted from `LaunchToTarget` (which now uses it), so retest launch to target. A `Controller` can list `Stages` for the shrunk window. Older notes below name windows that are gone (Target Planner, Maneuver Manager and so on).
+
+First Duna flight (2026-12-25): the SOI switch came minutes after the predicted `EndUT`, so the pilot gave up. Fixed, untested: `Controller.Arrive` keeps waiting, corrections are skipped near or past the entry, and Go offers "Finish arrival at X" on a flyby path.
+Second flight: the capture node sat about 480 s before periapsis (fit FAIL, orbit 33 x 394 km) and was flown anyway. Now also searched around `TimeToPe`, refused if not at periapsis, and an inexact node is not flown. Root cause not proven: see the `MJRedux TEST periapsis` log line.
+Third flight: periapsis was found correctly, the node still came out early (cause unproven: long planning horizon or a wrong first burn duration). Now the capture is planned 15 minutes before periapsis, the fit re-centres once, and logs `MJRedux TEST fit centre`. Node burns auto-stage (`Staging.cs`, bottom-bar checkbox). Untested.
+Review (2026-12-26): `node.Time` is the burn start (game XML doc and predictor). The early node came from a stale `BurnDuration` after the 5% throttle trim burn (inferred, not logged). `NodeFit.Settle` now rests at zero throttle and recomputes before centring. Hands-off flight 2026-12-29 (`Tools/autotest/run-duna.sh`): PASS, Duna 60.4 x 60.6 km, capture burn 52.4 s, node -26.2 s. The 900 s wait was still in place, so this does not prove `Settle` alone would do it.
 
 **Phase 6, planetary transfers: written 2026-12-24, compiles, offline math tests pass. The user reports it worked well in game (2026-12-25).**
 

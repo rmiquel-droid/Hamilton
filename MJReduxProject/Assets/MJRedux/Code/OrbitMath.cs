@@ -69,8 +69,20 @@ namespace MJRedux
             // A closed orbit has one periapsis per period; an open path is searched to where it ends.
             double to = orbit.eccentricity < 1 ? from + orbit.period
                 : orbit.EndUT > from ? Math.Min(orbit.EndUT, from + 2e7) : from + 200000;
-            HohmannPlanner.Minimum(from, to, 2000, t => orbit.GetRelativePositionAtUTZup(t).magnitude, out double ut);
+            Func<double, double> radius = t => orbit.GetRelativePositionAtUTZup(t).magnitude;
+            HohmannPlanner.Minimum(from, to, 2000, radius, out double ut);
+            // The search of an open path can end short of the periapsis, so also look around the game's own time for it.
+            double toPe = orbit.TimeToPe;
+            if (orbit.eccentricity >= 1 && toPe > MinLead)
+            {
+                HohmannPlanner.Minimum(Math.Max(from, startUT + toPe - 900), startUT + toPe + 900, 200, radius, out double near);
+                if (radius(near) < radius(ut)) ut = near;
+            }
+            MJReduxPlugin.Log.LogInfo($"MJRedux TEST periapsis: in {ut - startUT:N0} s (game {toPe:N0} s, path ends {orbit.EndUT - startUT:N0} s, "
+                + $"{orbit.PatchEndTransition}), radius {radius(ut) / 1000:N1} km, periapsis {orbit.Periapsis / 1000:N1} km");
             if (ut < from + 1) return "The periapsis has already passed";
+            // A burn anywhere else would leave a bad orbit.
+            if (radius(ut) > orbit.Periapsis * 1.01) return "Could not find the periapsis on the path";
 
             State(orbit, ut, out var r, out var v);
             Vector3d dv = v.normalized * Math.Sqrt(orbit.referenceBody.gravParameter / r.magnitude) - v;

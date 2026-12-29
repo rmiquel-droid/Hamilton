@@ -11,11 +11,29 @@ namespace MJRedux
         public string Status = "";
         public bool Finished;
 
+        // Progress steps for the window to show while flying, or null, and the one under way.
+        public virtual string[] Stages => null;
+        public int StageIndex { get; protected set; }
+
         // Called every frame while the controller is active.
         public abstract void Update();
 
         // Called when the controller is stopped from outside. Must leave the vessel safe (throttle 0).
         public virtual void Stop() { }
+
+        // Waits until the ship is inside this body's sphere of influence, from a path that meets it at `due`.
+        // The game can switch minutes after the predicted time, so keep waiting; check the body afterwards.
+        protected IEnumerator Arrive(string goal, double due, string label, Func<bool> autoWarp)
+        {
+            const double Patience = 21600; // s past the predicted time
+            double until = due + 60;
+            while (VesselControl.Vessel()?.mainBody.bodyName != goal && VesselControl.UT < due + Patience)
+            {
+                var wait = Wait(Math.Max(until, VesselControl.UT + 60), label, autoWarp);
+                while (wait.MoveNext()) yield return null;
+                until = VesselControl.UT + 60;
+            }
+        }
 
         // Waits for a time, warping there when auto-warp is on.
         protected IEnumerator Wait(double until, string label, Func<bool> autoWarp)
@@ -44,7 +62,13 @@ namespace MJRedux
         public static Runner Instance;
         public static Controller Active;
 
-        // The text shown on the status line of the windows.
+        // Warp up to the next burn or event: one setting for every autopilot.
+        public static bool AutoWarp = true;
+
+        // Drop a stage that has run dry, during the ascent and node burns.
+        public static bool AutoStage = true;
+
+        // The text shown on the status line of the window.
         public static string Message = "";
 
         public static void Create()
