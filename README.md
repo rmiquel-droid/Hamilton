@@ -4,7 +4,7 @@ An autopilot for Kerbal Space Program 2 Redux, in the spirit of [MechJeb 2](http
 
 Point it at a target and it can fly from the launch pad to orbit around the Mun or Duna, or bring you back home.
 
-**Download:** [latest release](https://github.com/rmiquel-droid/Hamilton/releases/latest)
+**Download:** [latest release](https://github.com/rmiquel-droid/Hamilton/releases/latest) or [SpaceDock](https://spacedock.info/mod/5077/Hamilton)
 
 ## What it does
 
