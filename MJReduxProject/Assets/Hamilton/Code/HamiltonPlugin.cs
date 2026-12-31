@@ -13,10 +13,12 @@ namespace Hamilton
         {
             Log = SWLogger;
             WindowMemory.Load(SWMetadata.Folder.FullName);
-            Runner.Create();
             Appbar.RegisterAppButton("Hamilton", MainWindow.AppButtonId, AppIcon.Create(), MainWindow.SetOpen);
             Log.LogInfo("Hamilton initialized");
         }
+
+        // Not in OnInitialized: the built game throws away an object made that early (the editor does not).
+        public override void OnCampaignLoaded() => Runner.Create();
 
         public override void OnCampaignUnloading() => MainWindow.CloseAll();
 

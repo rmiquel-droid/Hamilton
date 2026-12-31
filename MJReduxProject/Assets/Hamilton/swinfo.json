@@ -4,9 +4,9 @@
   "name": "Hamilton",
   "author": "Tazalvater",
   "description": "Autopilot for launch, landing, maneuvers, transfers, rendezvous and docking.",
-  "source": "",
+  "source": "https://github.com/rmiquel-droid/Hamilton",
   "version": "0.1.0",
-  "version_check": "",
+  "version_check": "https://raw.githubusercontent.com/rmiquel-droid/Hamilton/main/MJReduxProject/Assets/Hamilton/swinfo.json",
   "addressable_script_label": "Hamilton_patches",
   "addressable_prefab_patch_label": "Hamilton_prefab_patches",
   "ksp2_version": {

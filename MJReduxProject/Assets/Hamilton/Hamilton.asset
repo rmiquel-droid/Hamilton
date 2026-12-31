@@ -17,10 +17,10 @@ MonoBehaviour:
   author: Tazalvater
   description: Autopilot for launch, landing, maneuvers, transfers, rendezvous and docking.
   version: 0.1.0
-  versionCheck: 
+  versionCheck: https://raw.githubusercontent.com/rmiquel-droid/Hamilton/main/MJReduxProject/Assets/Hamilton/swinfo.json
   minKsp2Version: '*'
   maxKsp2Version: '*'
-  source: 
+  source: https://github.com/rmiquel-droid/Hamilton
   allGroup: {fileID: 11400000, guid: 960afcbbd70a1d840b83da008c0c1e2c, type: 2}
   partsGroup: {fileID: 11400000, guid: 2fc66191a39f7b844bbff205405a19d6, type: 2}
   missionsGroup: {fileID: 11400000, guid: d193ab81fbba81d4ab01e50219613c9f, type: 2}

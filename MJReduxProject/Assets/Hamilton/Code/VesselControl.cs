@@ -1,3 +1,5 @@
+using System.Reflection;
+using Object = UnityEngine.Object;
 using KSP.Game;
 using KSP.Sim;
 using KSP.Sim.impl;
@@ -34,6 +36,22 @@ namespace Hamilton
             var vesselVehicle = vehicle as VesselVehicle;
             if (vesselVehicle == null) return;
             vesselVehicle.AtomicSet(new FlightCtrlStateIncremental { mainThrottle = Mathf.Clamp01(throttle) });
+            HoldInputThrottle(Mathf.Clamp01(throttle));
+        }
+
+        private static FlightInputHandler _input;
+        private static readonly FieldInfo InputState =
+            typeof(FlightInputHandlerBase).GetField("_flightCtrlState", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        // The game's input handler keeps its own throttle and writes it over the ship's, so change that one too,
+        // or the engines stay at the old value after a cutoff.
+        private static void HoldInputThrottle(float throttle)
+        {
+            if (_input == null) _input = Object.FindFirstObjectByType<FlightInputHandler>();
+            if (_input == null || InputState == null) return;
+            var state = (FlightCtrlState)InputState.GetValue(_input);
+            state.mainThrottle = throttle;
+            InputState.SetValue(_input, state);
         }
 
         public static void SetSas(VesselComponent vessel, AutopilotMode mode)

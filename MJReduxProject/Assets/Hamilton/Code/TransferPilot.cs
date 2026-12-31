@@ -23,6 +23,8 @@ namespace Hamilton
         private readonly bool _retrograde, _circularize, _execute;
         private readonly Func<bool> _autoWarp;
 
+        public override bool MayDeploy => _execute;
+
         private IEnumerator _routine;
         private Controller _sub;
         private ManeuverNodeData _node;              // a node this pilot made and has not handed to the executor

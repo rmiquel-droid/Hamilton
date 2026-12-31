@@ -17,7 +17,7 @@ namespace Hamilton
         private static readonly Button[] _tabs = new Button[3];
         private static Label _header, _node, _title, _stages, _status;
         private static Button _abort, _expand;
-        private static Toggle _autoWarp, _autoStage;
+        private static Toggle _autoWarp, _autoStage, _deploy;
         private static GoTab _go;
         private static PlanTab _plan;
         private static InfoPanel _info;
@@ -110,6 +110,14 @@ namespace Hamilton
             _autoStage.style.flexGrow = 1;
             _abort = GameUi.ActionButton("Abort", () => { Runner.Halt(); Runner.Message = "Aborted"; Refresh(); });
             _abort.style.width = 100;
+            _abort.style.flexShrink = 0;
+            // The game's default label width would push Abort out of the window.
+            _autoWarp.labelElement.style.minWidth = _autoStage.labelElement.style.minWidth = 0;
+            // On its own line, under the tabs, so it covers both Go and Plan's Execute buttons.
+            _deploy = GameUi.CheckBox("Deploy in orbit (fairing, panels, antennas)", Runner.DeployInOrbit);
+            _deploy.RegisterValueChangedCallback(e => Runner.DeployInOrbit = e.newValue);
+            _deploy.labelElement.style.minWidth = 0;
+            body.Add(_deploy);
             var bar = new VisualElement();
             bar.style.flexDirection = FlexDirection.Row;
             bar.style.alignItems = Align.Center;
@@ -137,6 +145,7 @@ namespace Hamilton
             _status.text = Runner.Message;
             _autoWarp.SetValueWithoutNotify(Runner.AutoWarp);
             _autoStage.SetValueWithoutNotify(Runner.AutoStage);
+            _deploy.SetValueWithoutNotify(Runner.DeployInOrbit);
             _abort.SetEnabled(running);
 
             if (shrunk)

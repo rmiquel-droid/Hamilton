@@ -5,7 +5,8 @@ using KSP.Sim.impl;
 
 namespace Hamilton
 {
-    // From the ground to a target around the same body: wait until the launch site passes under the target's
+    // From the ground to a target. Another planet (or the parent of a moon): ascend around the equator, then
+    // TransferPilot flies the rest. A target around the same body: wait until the launch site passes under the target's
     // orbit plane, ascend into that plane to a parking orbit, clean up the plane, transfer, and for a vessel
     // close in on it. The phase with the target is waited out in the parking orbit by the Hohmann planner.
     internal class LaunchToTarget : Controller
@@ -27,20 +28,46 @@ namespace Hamilton
             _set = settings;
             _dock = dock;
             _autoWarp = autoWarp;
+            _toPlanet = Elsewhere(VesselControl.Vessel());
         }
 
-        public override string[] Stages => _dock
+        private bool _toPlanet;
+
+        public override string[] Stages => _toPlanet ? new[] { "Ascent", "Depart", "Cruise", "Arrive" } : _dock
             ? new[] { "Window", "Ascent", "Planes", "Transfer", "Correct", "Arrive", "Dock" }
             : new[] { "Window", "Ascent", "Planes", "Transfer", "Correct", "Arrive" };
+
+        // The target is a body that does not orbit the one we are at, so getting there leaves its sphere of influence.
+        private static bool Elsewhere(VesselComponent vessel)
+        {
+            var target = vessel?.TargetObject;
+            return target != null && target.IsCelestialBody && target.CelestialBody.bodyName != vessel.mainBody.bodyName
+                && target.CelestialBody.referenceBody.bodyName != vessel.mainBody.bodyName;
+        }
+
+        // A low orbit just above the destination's air, the same default as Go > Transfer.
+        private static double ArrivalAltitude(CelestialBodyComponent body) =>
+            body.hasAtmosphere ? body.atmosphereDepth + 10000 : 30000;
 
         // Returns why this cannot start, or null.
         public static string Check(VesselComponent vessel, AscentSettings set)
         {
             var target = VesselControl.TargetOrbit(vessel);
             if (target == null) return "Select a target first";
-            if (target.referenceBody.bodyName != vessel.mainBody.bodyName) return "The target orbits a different body";
+            bool elsewhere = Elsewhere(vessel);
+            if (!elsewhere && target.referenceBody.bodyName != vessel.mainBody.bodyName) return "The target orbits a different body";
             if (vessel.Situation != VesselSituations.PreLaunch && vessel.Situation != VesselSituations.Landed)
                 return "Launch to target starts from the ground";
+            if (elsewhere)
+            {
+                string problem = TransferPilot.Destination(vessel, out var destination);
+                if (problem != null) return problem;
+                // Found out now, not after the ascent.
+                int patches = KSP.Game.PersistentProfileManager.ConicPatchLimit, needed = TransferPilot.AtMoon(vessel.mainBody) ? 2 : 3;
+                if (patches < needed) return $"Raise the conic patch limit in the game settings to at least {needed}";
+                set.Inclination = Math.Abs(vessel.Latitude);
+                return AscentPilot.Check(vessel, set);
+            }
             if (target.eccentricity >= 1) return "The target orbit must be closed";
 
             if (!vessel.TargetObject.IsCelestialBody)
@@ -71,6 +98,13 @@ namespace Hamilton
             var target = VesselControl.TargetOrbit(_vessel);
             if (target == null) { Status = "Select a target first"; yield break; }
             var body = _vessel.mainBody;
+
+            if (_toPlanet)
+            {
+                var flight = ToPlanet();
+                while (flight.MoveNext()) yield return null;
+                yield break;
+            }
 
             double start = VesselControl.UT;
             Vector3d normal = Normal(target, start);
@@ -116,6 +150,25 @@ namespace Hamilton
 
             _sub = new TargetTransfer(_vessel, MoonPeriapsis, 200, false, true, true, _dock, _autoWarp);
             while (Step()) { StageIndex = 2 + _sub.StageIndex; yield return null; }
+        }
+
+        private IEnumerator ToPlanet()
+        {
+            string error = TransferPilot.Destination(_vessel, out var destination);
+            if (error != null) { Status = error; yield break; }
+
+            var set = _set;
+            set.Inclination = Math.Abs(_vessel.Latitude); // around the equator, eastwards
+            var ascent = new AscentPilot(set, _autoWarp);
+            _sub = ascent;
+            while (Step()) yield return null;
+            if (!ascent.Succeeded) yield break;
+
+            double altitude = ArrivalAltitude(destination);
+            error = TransferPilot.Check(_vessel, destination, altitude, true, true);
+            if (error != null) { Status = error; yield break; }
+            _sub = new TransferPilot(_vessel, destination, altitude, false, true, true, _autoWarp);
+            while (Step()) { StageIndex = 1 + _sub.StageIndex; yield return null; }
         }
 
         // Runs the current sub-controller for one frame. False once it has finished.

@@ -11,6 +11,9 @@ namespace Hamilton
         public string Status = "";
         public bool Finished;
 
+        // False for a controller that must keep fairings on and panels folded: a landing, or one that only plans.
+        public virtual bool MayDeploy => true;
+
         // Progress steps for the window to show while flying, or null, and the one under way.
         public virtual string[] Stages => null;
         public int StageIndex { get; protected set; }
@@ -68,6 +71,13 @@ namespace Hamilton
         // Drop a stage that has run dry, during the ascent and node burns.
         public static bool AutoStage = true;
 
+        // Jettison fairings and open solar panels and antennas once in orbit. Off by default: it cannot be undone.
+        public static bool DeployInOrbit;
+        private static bool _deployed;
+
+        // Set by Staging while it waits on an engine, shown instead of the controller status.
+        public static string StagingNote;
+
         // The text shown on the status line of the window.
         public static string Message = "";
 
@@ -82,6 +92,9 @@ namespace Hamilton
         public static void Run(Controller controller)
         {
             Halt();
+            Create(); // nothing flies without the object that calls Update
+            StagingNote = null;
+            _deployed = false;
             Active = controller;
         }
 
@@ -92,6 +105,8 @@ namespace Hamilton
             Active = null;
             old.Stop();
         }
+
+        private void OnDestroy() => HamiltonPlugin.Log.LogInfo("Hamilton runner destroyed");
 
         private void Update()
         {
@@ -106,6 +121,8 @@ namespace Hamilton
             var current = Active;
             try
             {
+                // Before the controller runs, so it happens ahead of any time warp it starts.
+                if (DeployInOrbit && !_deployed && current.MayDeploy) _deployed = Deployer.TryDeploy(VesselControl.Vessel());
                 current.Update();
             }
             catch (Exception e)
@@ -116,7 +133,7 @@ namespace Hamilton
                 return;
             }
 
-            Message = current.Status;
+            Message = StagingNote ?? current.Status;
             if (current.Finished && Active == current) Active = null;
         }
     }

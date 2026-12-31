@@ -13,6 +13,8 @@ namespace Hamilton
     // read and the burns are adjusted until it sits on the target. The mod arms parachutes but never stages.
     internal class AtmoLandingPilot : Controller
     {
+        public override bool MayDeploy => false; // open panels would not survive the air or the touchdown
+
         private enum Mode { Start, Aim, Node, Trim, Coast, Entry }
 
         private const double AimDepth = 0.3;      // periapsis of the deorbit, as a share of the atmosphere's depth

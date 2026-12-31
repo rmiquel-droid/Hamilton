@@ -41,11 +41,32 @@ Only one controller may drive the vessel at a time. Starting a module stops the 
 - Target (ref): `vessel.TargetObject` with `.CelestialBody`, `.Vessel`, `.Part` (docking port is a part).
 - Orbit math (ref): FlightPlanRedux contains a port of MechJeb's `OrbitalManeuverCalculator` and `MechJebLib` (circularize, inclination, match planes, Hohmann/Lambert, suicide burn countdown). No Harmony patches are used by either mod.
 
-## Status (as of 2026-12-24)
+## Status (as of 2026-12-29)
 
 Read this section first. The "Game API from the reference code" and "Phase 2 plan" sections below are the original plan and are partly outdated.
 
-### Next session: start here (handoff of 2026-12-24)
+### Next session: start here (handoff of 2026-12-29)
+
+**Where we are.** The mod is now **Hamilton** 0.1.0, committed (`d0a99ca`, local only, no remote). Zip: `MJReduxProject/Deploy/Hamilton.zip` (holds `Hamilton.dll`, `swinfo.json`). The user is installing it in the real game and playing; they will report problems or say it is ready to release.
+
+**Next, in order**
+1. Fix what the user reports from the real game.
+2. Release, only on the user's say-so: create the GitHub repo, set `Version Check` (raw `swinfo.json` URL) and `source` on the mod asset, `Deploy To Zip File` again, push, tag `v0.1.0`, GitHub release, SpaceDock (tick the AI content box). Steps are in the root `CLAUDE.md`. Ask before anything outward-facing.
+3. Later ideas: "Launch to <planet>" in one click, tracking-center management of several ships.
+
+**Not proven in game**
+- Launch to target with **Dock on arrival** (Transfer with it docked; the final "Docked" message was fixed afterwards and not reflown).
+- Atmosphere landing after the high-altitude braking fix: the engine stayed off high up, the rest of the descent is unseen. The user tests reentry (stages, fairings, legs). Targeted atmosphere landing needs Settings > Precise Reentry.
+- Docking to a targeted port, a side-mounted port, a ship without reaction wheels; RCS switching back off.
+
+**Known limits (also in README)**
+- Airless ascent still ends a few degrees off the asked inclination (2.5 on the Mun).
+- Transfer to a ship refuses when both orbits are within 15 km in height.
+- `could not refresh the map marker` warnings while planning nodes: not examined.
+
+**Automation.** `..\Tools\autotest` (`sweep-lib.sh` has `start`, `step`, `finish`; C# pieces beside it, updated to the `Hamilton` names). Compile check without Unity: `..\Tools\mjredux-check\check.rsp`. Editor save `mjredux_dock.json` in `ReduxNov2026`: two docking ships 146 m apart. Run long flights in the background with no timeout; never edit scripts in play mode.
+
+### Older handoff (2026-12-24 to 2026-12-29)
 
 **Hands-off test sweep, 2026-12-29 (`..\Tools\autotest\sweep-*.sh`, editor, `Lander R46-S`).** Passed: launch to Mun, targeted Mun landing (1 m), Mun ascent, return to Kerbin, transfer to a vessel + rendezvous (146 m), transfer to Mun, Plan tab (add, edit, delete, execute, clear). Open:
 - **Atmosphere landing crashed (no target):** `AtmoLandingPilot.Entry` started engine braking at 73 km (thrust barely above 1.1 g makes `falling^2 / (full - g)` huge), spent the fuel stopping drift, then hit the ground.

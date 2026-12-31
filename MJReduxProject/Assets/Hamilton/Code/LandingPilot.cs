@@ -10,6 +10,8 @@ namespace Hamilton
     // Without one it comes down wherever the path goes. Braking is planned every frame by simulating it (LandingMath).
     internal class LandingPilot : Controller
     {
+        public override bool MayDeploy => false; // open panels would not survive the air or the touchdown
+
         private enum Mode { Start, Aim, Node, Correct, Coast, Brake, TouchDown }
 
         private const double PlanThrust = 0.9;    // share of full thrust the braking is timed for
